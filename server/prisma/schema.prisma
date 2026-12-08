@@ -153,7 +153,8 @@ model Attachment {
   uploadedById String
   provider    String
   publicId    String
-  url         String   @db.Text
+  url         String?  @db.Text
+  originalName String
   mimeType    String
   sizeBytes   Int
   scanStatus  String   @default("pending")
