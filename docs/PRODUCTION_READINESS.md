@@ -47,19 +47,31 @@ Configure `STREAM_API_KEY` and `STREAM_API_SECRET`. The backend issues short-liv
 
 ## End-to-end encryption status
 
-**E2EE is not enabled by this branch.** The key-bundle API stores public identity keys, signed prekeys, and one-time public prekeys only. It does not encrypt messages, verify fingerprints, implement ratchets, or protect existing plaintext message bodies.
+**This branch adds an E2EE server relay foundation; it does not yet make GlassChat end-to-end encrypted.** The server never generates or receives private keys and does not decrypt message payloads. The mobile client must perform all cryptographic operations.
 
-Use a maintained, independently reviewed Signal Protocol implementation for each supported client platform; do not write cryptographic primitives or a custom ratchet. Before enabling E2EE:
-- Confirm library/platform support and maintenance status.
-- Implement device identity creation and secure private-key storage using iOS Keychain / Android Keystore.
-- Verify signed prekeys and device fingerprints.
-- Implement one-time prekey consumption, replenishment, rotation, revocation, and multi-device sessions.
-- Encrypt attachment contents on-device before upload.
-- Change message storage/API to ciphertext-only payloads and versioned envelopes.
-- Define account recovery and lost-device behavior.
-- Add protocol test vectors, interoperability tests, and independent security review.
+### Server-side foundation added here
 
-Until all of the above is complete, message bodies remain plaintext at rest and the app must not claim E2EE.
+- PUT /api/v1/key-bundles/me: register public identity key, signed prekey, signature, and one-time public prekeys for a device.
+- GET /api/v1/key-bundles/:userId/:deviceId: retrieve another conversation member's public bundle and atomically claim one available one-time prekey.
+- GET /api/v1/key-bundles/me/devices: list the signed-in user's registered devices.
+- DELETE /api/v1/key-bundles/me/:deviceId: revoke a device's published bundle.
+- PUT /api/v1/conversations/:id/encryption: enable E2EE only after every current member has a registered key bundle. It refuses to switch a conversation that already has messages, avoiding a mixed plaintext/ciphertext history.
+- In an E2EE conversation, REST and Socket.IO message creation accept ciphertext metadata only and store body = null. Plaintext message bodies are rejected.
+- REST message edits for encrypted messages accept ciphertext only.
+- Plaintext attachment uploads are explicitly rejected for E2EE conversations until the client encrypts files before upload.
+
+### Still required before claiming E2EE
+
+1. Integrate a maintained Signal Protocol implementation into the actual Expo iOS/Android app. Do not use archived JavaScript ports or invent a custom ratchet. The official Signal libsignal project documents Java, Swift and TypeScript APIs, but its published NPM package is a Node native addon rather than a drop-in React Native/Hermes module; a native Android/iOS integration or a separately reviewed React Native-compatible SDK is required.
+2. Generate identity keys, signed prekeys and one-time prekeys on-device. Keep all private keys and ratchet/session state in platform-protected local storage (Keychain / Android Keystore-backed storage). Only upload public material.
+3. Verify signed prekey signatures against identity keys on the client. Show a safety-number / fingerprint verification UX and warn on identity-key changes. The server cannot perform this trust decision.
+4. Use a real per-device Signal session and correct prekey message flow. For groups and multi-device users, fan out separately encrypted envelopes to every recipient device and to the sender's other devices. The current encryptedPayload field is an opaque relay field; the backend does not create those envelopes.
+5. Add protocol test vectors and cross-platform interoperability tests, including first-contact, concurrent sends, offline devices, prekey exhaustion, key rotation, device revocation, and identity changes.
+6. Encrypt attachment bytes on the sender device before upload. Define a safe file format with authenticated metadata and client-side decryption. Server-side malware scanning cannot inspect ciphertext, so attachment scanning and privacy trade-offs need a separate design decision; the current endpoint deliberately blocks E2EE attachments.
+7. Decide recovery, multi-device linking, backup and lost-device behavior without uploading private identity or session keys to the server.
+8. Complete independent security review and a staged rollout. Do not claim E2EE until the actual mobile client uses the protocol and plaintext cannot reach server storage or logs.
+
+**Important:** Existing legacy conversations and their historical messages remain plaintext. E2EE is opt-in only for a new empty conversation. The current branch does not enable encryption automatically, and the mobile app has not yet been integrated or verified.
 
 ## Database migration warning
 
