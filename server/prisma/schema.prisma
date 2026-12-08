@@ -23,6 +23,10 @@ model User {
   messages      Message[]
   contacts      Contact[] @relation("ContactOwner")
   addedBy       Contact[] @relation("ContactUser")
+  pushDevices   PushDevice[]
+  keyBundles    DeviceKeyBundle[]
+  uploadedFiles Attachment[] @relation("AttachmentUploader")
+  createdCalls  CallSession[] @relation("CallCreator")
 }
 
 model Session {
@@ -35,7 +39,6 @@ model Session {
   userAgent String?
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-
   @@index([userId])
 }
 
@@ -54,7 +57,6 @@ model Account {
   password              String?  @db.Text
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
-
   @@index([userId])
   @@unique([providerId, accountId])
 }
@@ -66,7 +68,6 @@ model Verification {
   expiresAt  DateTime
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
-
   @@index([identifier])
 }
 
@@ -78,8 +79,7 @@ model Conversation {
   updatedAt DateTime @updatedAt
   members   ConversationMember[]
   messages  Message[]
-
-  @@index([updatedAt])
+  calls     CallSession[]
 }
 
 model ConversationMember {
@@ -89,7 +89,6 @@ model ConversationMember {
   joinedAt       DateTime     @default(now())
   conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-
   @@unique([conversationId, userId])
   @@index([userId])
 }
@@ -104,7 +103,8 @@ model Message {
   updatedAt      DateTime     @updatedAt
   conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   sender         User         @relation(fields: [senderId], references: [id], onDelete: Cascade)
-
+  receipts       MessageReceipt[]
+  attachments    Attachment[]
   @@index([conversationId, createdAt])
   @@index([senderId])
   @@unique([senderId, clientId])
@@ -117,7 +117,82 @@ model Contact {
   createdAt DateTime @default(now())
   owner     User     @relation("ContactOwner", fields: [ownerId], references: [id], onDelete: Cascade)
   user      User     @relation("ContactUser", fields: [userId], references: [id], onDelete: Cascade)
-
   @@unique([ownerId, userId])
+  @@index([userId])
+}
+
+model MessageReceipt {
+  id          String   @id @default(cuid())
+  messageId   String
+  userId      String
+  deliveredAt DateTime?
+  readAt      DateTime?
+  message     Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  @@unique([messageId, userId])
+  @@index([userId, readAt])
+}
+
+model PushDevice {
+  id          String   @id @default(cuid())
+  userId      String
+  token       String   @unique
+  platform    String
+  provider    String
+  deviceId    String?
+  enabled     Boolean  @default(true)
+  lastSeenAt  DateTime @default(now())
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId, enabled])
+}
+
+model Attachment {
+  id          String   @id @default(cuid())
+  messageId   String?
+  uploadedById String
+  provider    String
+  publicId    String
+  url         String   @db.Text
+  mimeType    String
+  sizeBytes   Int
+  scanStatus  String   @default("pending")
+  createdAt   DateTime @default(now())
+  message     Message? @relation(fields: [messageId], references: [id], onDelete: SetNull)
+  uploadedBy  User     @relation("AttachmentUploader", fields: [uploadedById], references: [id], onDelete: Cascade)
+  @@index([messageId])
+  @@index([uploadedById, createdAt])
+  @@index([scanStatus])
+}
+
+model CallSession {
+  id             String   @id @default(cuid())
+  conversationId String
+  createdById    String
+  streamCallId   String   @unique
+  status         String   @default("created")
+  startedAt      DateTime?
+  endedAt        DateTime?
+  createdAt      DateTime @default(now())
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  createdBy      User     @relation("CallCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  @@index([conversationId, createdAt])
+}
+
+model DeviceKeyBundle {
+  id                  String   @id @default(cuid())
+  userId              String
+  deviceId            String
+  protocol            String
+  identityKey         String   @db.Text
+  signedPreKey        String   @db.Text
+  signedPreKeyId      String
+  signedPreKeySignature String @db.Text
+  oneTimePreKeys      Json
+  keyVersion          Int      @default(1)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+  user                User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@unique([userId, deviceId])
   @@index([userId])
 }
