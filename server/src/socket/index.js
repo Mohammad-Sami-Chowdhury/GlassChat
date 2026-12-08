@@ -102,10 +102,7 @@ export function attachSocketServer(server) {
 
     socket.on("message:edit", async (payload = {}, ack = () => {}) => {
       try {
-        if (typeof payload.messageId !== "string" || typeof payload.body !== "string" ||
-            !payload.body.trim() || payload.body.length > 5000) {
-          return ack({ ok: false, code: "INVALID_MESSAGE" });
-        }
+        if (typeof payload.messageId !== "string") return ack({ ok: false, code: "INVALID_MESSAGE" });
         const existing = await prisma.message.findUnique({ where: { id: payload.messageId } });
         if (!existing || existing.senderId !== userId) return ack({ ok: false, code: "MESSAGE_NOT_FOUND" });
         const membership = await prisma.conversationMember.findUnique({
@@ -113,10 +110,34 @@ export function attachSocketServer(server) {
           select: { id: true },
         });
         if (!membership) return ack({ ok: false, code: "FORBIDDEN" });
-        if (existing.isEncrypted) return ack({ ok: false, code: "E2EE_EDIT_REQUIRES_CIPHERTEXT" });
+
+        let data;
+        if (existing.isEncrypted) {
+          if (typeof payload.encryptedPayload !== "string" || payload.encryptedPayload.length < 32 ||
+              payload.encryptedPayload.length > 100000 || payload.encryptionVersion !== 1 ||
+              typeof payload.senderDeviceId !== "string" || !payload.senderDeviceId) {
+            return ack({ ok: false, code: "INVALID_ENCRYPTED_MESSAGE" });
+          }
+          const device = await prisma.deviceKeyBundle.findUnique({
+            where: { userId_deviceId: { userId, deviceId: payload.senderDeviceId } },
+            select: { deviceId: true },
+          });
+          if (!device) return ack({ ok: false, code: "SENDER_DEVICE_NOT_REGISTERED" });
+          data = {
+            body: null,
+            encryptedPayload: payload.encryptedPayload,
+            encryptionVersion: 1,
+            senderDeviceId: payload.senderDeviceId,
+          };
+        } else {
+          if (typeof payload.body !== "string" || !payload.body.trim() || payload.body.length > 5000) {
+            return ack({ ok: false, code: "INVALID_MESSAGE" });
+          }
+          data = { body: payload.body.trim() };
+        }
         const message = await prisma.message.update({
           where: { id: existing.id },
-          data: { body: payload.body.trim() },
+          data,
           include: messageInclude,
         });
         io.to("conversation:" + existing.conversationId).emit("message:updated", message);
