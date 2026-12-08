@@ -25,6 +25,8 @@ const schema = z.object({
   UPSTASH_REDIS_REST_URL: z.string().url().default("https://example.upstash.io"),
   UPSTASH_REDIS_REST_TOKEN: z.string().default(""),
   API_RATE_LIMIT: z.coerce.number().int().min(10).max(1000).default(120),
+  FILE_SCAN_URL: z.string().url().default("https://example.invalid/scan"),
+  FILE_SCAN_TOKEN: z.string().default(""),
   LOG_LEVEL: z.string().default("info"),
 });
 const result = schema.safeParse(process.env);
