@@ -66,6 +66,7 @@ router.post("/messages/:messageId/attachments", requireAuth, upload.single("file
       const stream = cloudinary.uploader.upload_stream({
         folder: "glasschat/attachments",
         resource_type: "raw",
+        type: "authenticated",
         use_filename: false,
         unique_filename: true,
       }, (error, result) => error ? reject(error) : resolve(result));
@@ -78,17 +79,59 @@ router.post("/messages/:messageId/attachments", requireAuth, upload.single("file
         uploadedById: req.user.id,
         provider: "cloudinary",
         publicId: stored.public_id,
-        url: stored.secure_url,
+        url: null,
+        originalName: req.file.originalname.slice(0, 180),
         mimeType: req.file.mimetype,
         sizeBytes: req.file.size,
         scanStatus: "clean",
       },
       select: {
-        id: true, messageId: true, url: true, mimeType: true,
+        id: true, messageId: true, originalName: true, mimeType: true,
         sizeBytes: true, scanStatus: true, createdAt: true,
       },
     });
     res.status(201).json({ success: true, data: { attachment } });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get("/:attachmentId/download", requireAuth, async (req, res, next) => {
+  try {
+    const attachment = await prisma.attachment.findUnique({
+      where: { id: req.params.attachmentId },
+      select: {
+        id: true, publicId: true, originalName: true, scanStatus: true,
+        message: { select: { conversationId: true } },
+      },
+    });
+    if (!attachment || attachment.scanStatus !== "clean" || !attachment.message) {
+      throw new HttpError(404, "Attachment not found", "ATTACHMENT_NOT_FOUND");
+    }
+    const membership = await prisma.conversationMember.findUnique({
+      where: {
+        conversationId_userId: {
+          conversationId: attachment.message.conversationId,
+          userId: req.user.id,
+        },
+      },
+      select: { id: true },
+    });
+    if (!membership) throw new HttpError(404, "Attachment not found", "ATTACHMENT_NOT_FOUND");
+
+    const extension = attachment.originalName.includes(".")
+      ? attachment.originalName.split(".").pop().toLowerCase().replace(/[^a-z0-9]/g, "")
+      : "";
+    const signedUrl = cloudinary.utils.private_download_url(
+      attachment.publicId,
+      extension,
+      {
+        resource_type: "raw",
+        type: "authenticated",
+        expires_at: Math.floor(Date.now() / 1000) + 300,
+      },
+    );
+    res.json({ success: true, data: { url: signedUrl, expiresInSeconds: 300 } });
   } catch (error) {
     next(error);
   }
