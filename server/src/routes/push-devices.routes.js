@@ -10,8 +10,15 @@ router.use(requireAuth);
 const deviceSchema = z.object({
   token: z.string().trim().min(20).max(4096),
   platform: z.enum(["ios", "android", "web"]),
-  provider: z.enum(["apns", "fcm", "expo"]),
+  provider: z.enum(["apns", "fcm"]),
   deviceId: z.string().trim().min(1).max(160).optional(),
+}).superRefine((value, context) => {
+  if (value.provider === "apns" && value.platform !== "ios") {
+    context.addIssue({ code: "custom", path: ["provider"], message: "APNs tokens must belong to iOS devices" });
+  }
+  if (value.provider === "fcm" && value.platform === "ios") {
+    context.addIssue({ code: "custom", path: ["provider"], message: "iOS devices must register APNs tokens" });
+  }
 });
 
 router.post("/", asyncHandler(async (req, res) => {
