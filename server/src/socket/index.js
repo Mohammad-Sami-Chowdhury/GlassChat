@@ -51,8 +51,7 @@ export function attachSocketServer(server) {
 
     socket.on("message:send", async (payload = {}, ack = () => {}) => {
       try {
-        if (typeof payload.conversationId !== "string" || typeof payload.body !== "string" ||
-            !payload.body.trim() || payload.body.length > 5000) {
+        if (typeof payload.conversationId !== "string") {
           return ack({ ok: false, code: "INVALID_MESSAGE" });
         }
         const member = await prisma.conversationMember.findUnique({
@@ -60,15 +59,34 @@ export function attachSocketServer(server) {
           select: { id: true },
         });
         if (!member) return ack({ ok: false, code: "FORBIDDEN" });
-        const message = await prisma.message.create({
-          data: {
-            conversationId: payload.conversationId,
-            senderId: userId,
-            body: payload.body.trim(),
-            clientId: typeof payload.clientId === "string" ? payload.clientId.slice(0, 80) : undefined,
-          },
-          include: messageInclude,
+        const conversation = await prisma.conversation.findUnique({
+          where: { id: payload.conversationId }, select: { encryptionMode: true },
         });
+        const clientId = typeof payload.clientId === "string" ? payload.clientId.slice(0, 80) : undefined;
+        let data;
+        if (conversation?.encryptionMode === "e2ee") {
+          if (typeof payload.encryptedPayload !== "string" || payload.encryptedPayload.length < 32 ||
+              payload.encryptedPayload.length > 100000 || payload.encryptionVersion !== 1 ||
+              typeof payload.senderDeviceId !== "string" || !payload.senderDeviceId) {
+            return ack({ ok: false, code: "INVALID_ENCRYPTED_MESSAGE" });
+          }
+          const senderDevice = await prisma.deviceKeyBundle.findUnique({
+            where: { userId_deviceId: { userId, deviceId: payload.senderDeviceId } },
+            select: { deviceId: true },
+          });
+          if (!senderDevice) return ack({ ok: false, code: "SENDER_DEVICE_NOT_REGISTERED" });
+          data = {
+            conversationId: payload.conversationId, senderId: userId, body: null,
+            encryptedPayload: payload.encryptedPayload, encryptionVersion: 1,
+            senderDeviceId: payload.senderDeviceId, isEncrypted: true, clientId,
+          };
+        } else {
+          if (typeof payload.body !== "string" || !payload.body.trim() || payload.body.length > 5000) {
+            return ack({ ok: false, code: "INVALID_MESSAGE" });
+          }
+          data = { conversationId: payload.conversationId, senderId: userId, body: payload.body.trim(), clientId };
+        }
+        const message = await prisma.message.create({ data, include: messageInclude });
         await prisma.conversation.update({
           where: { id: payload.conversationId },
           data: { updatedAt: new Date() },
@@ -95,6 +113,7 @@ export function attachSocketServer(server) {
           select: { id: true },
         });
         if (!membership) return ack({ ok: false, code: "FORBIDDEN" });
+        if (existing.isEncrypted) return ack({ ok: false, code: "E2EE_EDIT_REQUIRES_CIPHERTEXT" });
         const message = await prisma.message.update({
           where: { id: existing.id },
           data: { body: payload.body.trim() },
