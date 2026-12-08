@@ -75,6 +75,8 @@ async function sendToDevice(device, title, conversationId) {
 
 export async function sendNewMessagePush({ conversationId, senderId }) {
   try {
+    const sender = await prisma.user.findUnique({ where: { id: senderId }, select: { name: true } });
+    const senderName = sender?.name || "Someone";
     const recipients = await prisma.conversationMember.findMany({
       where: { conversationId, userId: { not: senderId } },
       include: {
@@ -87,7 +89,9 @@ export async function sendNewMessagePush({ conversationId, senderId }) {
       },
     });
     const tasks = recipients.flatMap(({ user }) =>
-      user.pushDevices.map(device => sendToDevice(device, user.name ? "New message from " + user.name : "New message", conversationId))
+      user.pushDevices.map(device => sendToDevice(device, "New message from " + senderName, conversationId).catch(error => {
+        logger.warn({ err: error, deviceId: device.id }, "Push device delivery failed");
+      }))
     );
     await Promise.allSettled(tasks);
   } catch (error) {
