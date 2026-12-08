@@ -4,6 +4,7 @@ import { prisma } from "../config/prisma.js";
 import { requireAuth } from "../middleware/require-auth.js";
 import { asyncHandler } from "../middleware/async-handler.js";
 import { HttpError } from "../utils/http-error.js";
+import { sendNewMessagePush } from "../services/push.service.js";
 
 const r = Router();
 r.use(requireAuth);
@@ -73,6 +74,7 @@ r.post("/conversations/:id/messages", asyncHandler(async (req, res) => {
     include: messageInclude,
   });
   await prisma.conversation.update({ where: { id: req.params.id }, data: { updatedAt: new Date() } });
+  void sendNewMessagePush({ conversationId: req.params.id, senderId: req.user.id });
   res.status(201).json({ success: true, data: { message } });
 }));
 
