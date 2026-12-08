@@ -32,15 +32,15 @@ Create an Upstash Redis database and configure:
 The current limiter applies to REST routes under `API_BASE_PATH`. Authentication endpoints mounted at `/api/auth` and Socket.IO event handlers need their own rate-limit policies before public launch.
 
 ### Push notifications
-The device registry accepts APNs, FCM, and Expo tokens. It does not yet send notifications. To complete delivery:
+The device registry accepts APNs and FCM native device tokens. A push service now fans out generic new-message notifications through APNs and FCM after REST or Socket.IO message creation. Invalid provider tokens are disabled. Delivery is best-effort and currently has no durable queue/outbox, retry schedule, or dead-letter handling. To complete resilient delivery:
 1. Add native APNs provider authentication and FCM HTTP v1 service credentials in the hosting secret manager.
 2. Add a queue/outbox with retry and dead-letter handling.
 3. Implement token invalidation on provider responses.
-4. Add Expo Notifications or native APNs/FCM SDK registration to the iOS/Android clients.
+4. Add native APNs/FCM token registration to the iOS/Android clients (Expo can request native device tokens, but Expo push tokens are not sent by this service).
 5. Never include message bodies or sensitive content in lock-screen notifications by default.
 
 ### Attachments and malware scanning
-Set `FILE_SCAN_URL` and `FILE_SCAN_TOKEN` to a private ClamAV-backed scanning gateway. The gateway contract is a POST containing raw file bytes, with the original MIME type in `Content-Type`, and a JSON response `{"clean":true}` only after a successful scan. The API fails closed when the scanner is missing, unavailable, or does not return an explicit clean result. Keep the scanner private; do not expose it publicly. The current implementation stores accepted files in Cloudinary after scanning. Add signed download URLs, retention/deletion policies, quotas, and provider-side content-disposition controls before broad release.
+Set `FILE_SCAN_URL` and `FILE_SCAN_TOKEN` to a private ClamAV-backed scanning gateway. The gateway contract is a POST containing raw file bytes, with the original MIME type in `Content-Type`, and a JSON response `{"clean":true}` only after a successful scan. The API fails closed when the scanner is missing, unavailable, or does not return an explicit clean result. Keep the scanner private; do not expose it publicly. The current implementation stores accepted files in Cloudinary using authenticated delivery and returns a short-lived, membership-checked private download URL. Add retention/deletion policies, quotas, and provider-side content-disposition controls before broad release.
 
 ### Stream Video
 Configure `STREAM_API_KEY` and `STREAM_API_SECRET`. The backend issues short-lived, conversation-scoped call tokens. The mobile clients still need the Stream Video SDK, call UI, incoming-call handling, and lifecycle events to update `CallSession` status. Verify the Stream token claims and permissions in a staging Stream project before launch.
