@@ -34,7 +34,7 @@
     "pino-http": "^10.5.0",
     "socket.io": "^4.8.1",
     "zod": "^4.1.12",
-    "@parse/node-apn": "^7.2.0",
+    "@parse/node-apn": "^7.1.0",
     "firebase-admin": "^13.5.0"
   },
   "devDependencies": {

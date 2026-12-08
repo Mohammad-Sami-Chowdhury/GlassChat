@@ -27,6 +27,7 @@ model User {
   keyBundles    DeviceKeyBundle[]
   uploadedFiles Attachment[] @relation("AttachmentUploader")
   createdCalls  CallSession[] @relation("CallCreator")
+  receipts      MessageReceipt[]
 }
 
 model Session {
@@ -133,6 +134,8 @@ model MessageReceipt {
   deliveredAt DateTime?
   readAt      DateTime?
   message     Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
   @@unique([messageId, userId])
   @@index([userId, readAt])
 }

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import express from "express";
 import request from "supertest";
+import { errorHandler } from "../middleware/error-handler.js";
 
 const mocks = vi.hoisted(() => ({
   memberFindUnique: vi.fn(),
@@ -13,6 +14,12 @@ const mocks = vi.hoisted(() => ({
   messageUpdate: vi.fn(),
 }));
 
+vi.mock("../config/env.js", () => ({
+  env: {
+    NODE_ENV: "test",
+    LOG_LEVEL: "silent",
+  },
+}));
 vi.mock("../config/prisma.js", () => ({
   prisma: {
     conversationMember: { findUnique: mocks.memberFindUnique },
@@ -36,14 +43,11 @@ import router from "./chat.routes.js";
 
 function app() {
   const instance = express();
+
   instance.use(express.json());
   instance.use(router);
-  instance.use((error, req, res, next) => {
-    res.status(error.statusCode || error.status || 500).json({
-      success: false,
-      error: { code: error.code || "INTERNAL_ERROR", message: error.message },
-    });
-  });
+  instance.use(errorHandler);
+
   return instance;
 }
 
