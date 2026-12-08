@@ -28,6 +28,10 @@ r.put("/conversations/:id/encryption", asyncHandler(async (req, res) => {
   if (conversation.encryptionMode === "e2ee") {
     return res.json({ success: true, data: { encryptionMode: "e2ee" } });
   }
+  const existingMessages = await prisma.message.count({ where: { conversationId: req.params.id } });
+  if (existingMessages > 0) {
+    throw new HttpError(409, "Enable E2EE before sending the first message; create a new conversation to avoid mixing plaintext history", "E2EE_REQUIRES_NEW_CONVERSATION");
+  }
   const memberIds = conversation.members.map(member => member.userId);
   const devices = await prisma.deviceKeyBundle.findMany({
     where: { userId: { in: memberIds } }, select: { userId: true },
