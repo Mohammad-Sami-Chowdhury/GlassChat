@@ -1,0 +1,5 @@
+import "dotenv/config";
+import { z } from "zod";
+const schema=z.object({NODE_ENV:z.enum(["development","test","production"]).default("development"),PORT:z.coerce.number().int().min(1).max(65535).default(4000),API_BASE_PATH:z.string().default("/api/v1"),APP_ORIGINS:z.string().default("http://localhost:8081"),DATABASE_URL:z.string().url(),BETTER_AUTH_SECRET:z.string().min(32),BETTER_AUTH_URL:z.string().url(),CLOUDINARY_CLOUD_NAME:z.string().default(""),CLOUDINARY_API_KEY:z.string().default(""),CLOUDINARY_API_SECRET:z.string().default(""),STREAM_API_KEY:z.string().default(""),STREAM_API_SECRET:z.string().default(""),LOG_LEVEL:z.string().default("info")});
+const result=schema.safeParse(process.env);if(!result.success){console.error("Invalid environment:",z.flattenError(result.error).fieldErrors);process.exit(1)}
+export const env={...result.data,origins:result.data.APP_ORIGINS.split(",").map(x=>x.trim()).filter(Boolean),cloudinaryEnabled:Boolean(result.data.CLOUDINARY_CLOUD_NAME&&result.data.CLOUDINARY_API_KEY&&result.data.CLOUDINARY_API_SECRET),streamEnabled:Boolean(result.data.STREAM_API_KEY&&result.data.STREAM_API_SECRET)};
