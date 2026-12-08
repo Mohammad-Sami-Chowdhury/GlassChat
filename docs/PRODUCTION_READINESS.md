@@ -33,10 +33,10 @@ The current limiter applies to REST routes under `API_BASE_PATH`. Authentication
 
 ### Push notifications
 The device registry accepts APNs and FCM native device tokens. A push service now fans out generic new-message notifications through APNs and FCM after REST or Socket.IO message creation. Invalid provider tokens are disabled. Delivery is best-effort and currently has no durable queue/outbox, retry schedule, or dead-letter handling. To complete resilient delivery:
-1. Add native APNs provider authentication and FCM HTTP v1 service credentials in the hosting secret manager.
-2. Add a queue/outbox with retry and dead-letter handling.
-3. Implement token invalidation on provider responses.
-4. Add native APNs/FCM token registration to the iOS/Android clients (Expo can request native device tokens, but Expo push tokens are not sent by this service).
+1. Configure APNs key/team/topic and FCM service-account JSON in the hosting secret manager.
+2. Add native APNs/FCM token registration and notification deep-link handling to the iOS/Android clients.
+3. Add a durable queue/outbox with retry, dead-letter handling, delivery metrics, and per-user notification preferences.
+4. Test invalid-token cleanup and provider sandbox/production credentials.
 5. Never include message bodies or sensitive content in lock-screen notifications by default.
 
 ### Attachments and malware scanning
