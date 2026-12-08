@@ -122,14 +122,36 @@ r.post("/conversations/:id/messages", asyncHandler(async (req, res) => {
 }));
 
 r.patch("/messages/:messageId", asyncHandler(async (req, res) => {
-  const { body } = z.object({ body: z.string().trim().min(1).max(5000) }).parse(req.body);
   const existing = await prisma.message.findUnique({ where: { id: req.params.messageId } });
   if (!existing || existing.senderId !== req.user.id) throw new HttpError(404, "Message not found", "MESSAGE_NOT_FOUND");
   await requireMembership(existing.conversationId, req.user.id);
-  if (existing.isEncrypted) throw new HttpError(409, "Encrypted messages cannot be edited through the plaintext endpoint", "E2EE_EDIT_REQUIRES_CIPHERTEXT");
+
+  let data;
+  if (existing.isEncrypted) {
+    const input = z.object({
+      encryptedPayload: z.string().min(32).max(100000),
+      encryptionVersion: z.literal(1),
+      senderDeviceId: z.string().trim().min(1).max(160),
+    }).parse(req.body);
+    const senderDevice = await prisma.deviceKeyBundle.findUnique({
+      where: { userId_deviceId: { userId: req.user.id, deviceId: input.senderDeviceId } },
+      select: { deviceId: true },
+    });
+    if (!senderDevice) throw new HttpError(409, "Sender encryption device is not registered", "SENDER_DEVICE_NOT_REGISTERED");
+    data = {
+      body: null,
+      encryptedPayload: input.encryptedPayload,
+      encryptionVersion: input.encryptionVersion,
+      senderDeviceId: input.senderDeviceId,
+    };
+  } else {
+    const input = z.object({ body: z.string().trim().min(1).max(5000) }).parse(req.body);
+    data = { body: input.body };
+  }
+
   const message = await prisma.message.update({
     where: { id: existing.id },
-    data: { body },
+    data,
     include: messageInclude,
   });
   res.json({ success: true, data: { message } });
