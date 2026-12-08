@@ -27,6 +27,11 @@ const schema = z.object({
   API_RATE_LIMIT: z.coerce.number().int().min(10).max(1000).default(120),
   FILE_SCAN_URL: z.string().url().default("https://example.invalid/scan"),
   FILE_SCAN_TOKEN: z.string().default(""),
+  APNS_AUTH_KEY: z.string().default(""),
+  APNS_KEY_ID: z.string().default(""),
+  APNS_TEAM_ID: z.string().default(""),
+  APNS_TOPIC: z.string().default(""),
+  FCM_SERVICE_ACCOUNT_JSON: z.string().default(""),
   LOG_LEVEL: z.string().default("info"),
 });
 const result = schema.safeParse(process.env);
