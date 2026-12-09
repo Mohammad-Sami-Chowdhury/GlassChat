@@ -5,12 +5,16 @@ import Link from "next/link";
 import { AuthShell } from "@/components/auth/AuthShell";
 import { signInWithEmail, signInWithGoogle } from "@/lib/auth";
 import styles from "../auth.module.css";
+import { useEffect } from "react";
+import { getSession } from "@/lib/auth";
 
 export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [notice, setNotice] = useState("");
   const [googleLoading, setGoogleLoading] = useState(false);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => { getSession().then((result) => { if (result?.session) window.location.replace("/"); }).catch(() => {}); }, []);
 
   async function handleGoogleSignIn() {
     setNotice("");
@@ -63,7 +67,7 @@ export default function LoginPage() {
           </label>
           <div className={styles.formOptions}>
             <label className={styles.checkLabel}><input type="checkbox" name="remember" defaultChecked /> <span>Remember me</span></label>
-            <span className={styles.mutedNote}>Forgot password?</span>
+            <Link className={styles.mutedNote} href="/forgot-password">Forgot password?</Link>
           </div>
           <button className={styles.submit} type="submit" disabled={loading || googleLoading}>
             {loading ? "Logging in…" : <>Log in <span aria-hidden="true">→</span></>}
@@ -71,6 +75,7 @@ export default function LoginPage() {
         </form>
         {notice && <p className={styles.notice} role="alert">{notice}</p>}
         <p className={styles.legal}>By continuing, you agree to use GlassChat respectfully and keep your account secure.</p>
+        <p className={styles.backLink}><Link href="/verify-email">Need a verification email?</Link></p>
       </div>
       <p className={styles.backLink}><Link href="/">← Back to chat preview</Link></p>
     </AuthShell>
