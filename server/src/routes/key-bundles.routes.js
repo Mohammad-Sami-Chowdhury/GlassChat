@@ -4,6 +4,7 @@ import { prisma } from "../config/prisma.js";
 import { requireAuth } from "../middleware/require-auth.js";
 import { asyncHandler } from "../middleware/async-handler.js";
 import { HttpError } from "../utils/http-error.js";
+import { serializableTransaction } from "../utils/prisma-transaction.js";
 
 const router = Router();
 router.use(requireAuth);
@@ -103,7 +104,7 @@ router.get("/:userId/:deviceId", asyncHandler(async (req, res) => {
     throw new HttpError(404, "Key bundle not found", "KEY_BUNDLE_NOT_FOUND");
   }
 
-  const claimed = await prisma.$transaction(async (tx) => {
+  const claimed = await serializableTransaction(prisma, async (tx) => {
     const current = await tx.deviceKeyBundle.findUnique({
       where,
       select: { oneTimePreKeys: true },
@@ -123,7 +124,7 @@ router.get("/:userId/:deviceId", asyncHandler(async (req, res) => {
     }
 
     return oneTimePreKey;
-  }, { isolationLevel: "Serializable" });
+  });
 
   res.json({
     success: true,

@@ -68,15 +68,18 @@ router.post("/token", async (req, res, next) => {
         });
         if (!session) throw error;
       }
-      const io = req.app.get("io");
-      for (const member of members) {
-        if (member.userId !== req.user.id) {
-          io?.to("user:" + member.userId).emit("call:incoming", {
-            callId: session.id,
-            conversationId,
-            streamCallId: session.streamCallId,
-            callerId: req.user.id,
-          });
+      if (created) {
+        const io = req.app.get("io");
+        for (const member of members) {
+          if (member.userId !== req.user.id) {
+            io?.to("user:" + member.userId).emit("call:incoming", {
+              callId: session.streamCallId,
+              sessionId: session.id,
+              conversationId,
+              streamCallId: session.streamCallId,
+              callerId: req.user.id,
+            });
+          }
         }
       }
     }
@@ -85,7 +88,8 @@ router.post("/token", async (req, res, next) => {
     res.json({
       success: true,
       data: {
-        callId: session.id,
+        callId: session.streamCallId,
+        sessionId: session.id,
         token,
         apiKey: env.STREAM_API_KEY,
         userId: req.user.id,

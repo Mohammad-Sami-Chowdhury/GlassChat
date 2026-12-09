@@ -91,10 +91,14 @@ r.post("/conversations", asyncHandler(async (req, res) => {
 
 r.get("/conversations/:id/messages", asyncHandler(async (req, res) => {
   const q = z.object({
-    cursor: z.string().optional(),
+    cursor: z.string().min(1).max(100).optional(),
     limit: z.coerce.number().int().min(1).max(50).default(30),
   }).parse(req.query);
   await requireMembership(req.params.id, req.user.id);
+  if (q.cursor) {
+    const cursorMessage = await prisma.message.findFirst({ where: { id: q.cursor, conversationId: req.params.id }, select: { id: true } });
+    if (!cursorMessage) throw new HttpError(400, "Invalid message cursor", "INVALID_CURSOR");
+  }
   const rows = await prisma.message.findMany({
     where: { conversationId: req.params.id },
     orderBy: { createdAt: "desc" },
