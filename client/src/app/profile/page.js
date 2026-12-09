@@ -52,7 +52,7 @@ export default function ProfilePage() {
           image: profile.image || null,
         }),
       });
-      setProfile((current) => ({ ...current, ...result.data.user }));
+      setProfile((current) => ({ ...current, ...result.data.user, bio: result.data.user.bio ?? "" }));
       setNotice("Your profile has been saved.");
     } catch (requestError) {
       setError(requestError.message || "Could not save your profile.");
@@ -103,7 +103,7 @@ export default function ProfilePage() {
             <label className={styles.field}>Full name<input name="name" value={profile.name} onChange={updateField} required minLength={1} maxLength={80} /></label>
             <label className={styles.field}>Username<input name="username" value={profile.username} onChange={updateField} placeholder="your_username" minLength={3} maxLength={24} pattern="[A-Za-z0-9_]+" /><small>3–24 letters, numbers or underscores.</small></label>
             <label className={styles.field}>Email address<input value={profile.email} readOnly /><small>Email address is managed by your authentication provider.</small></label>
-            <label className={styles.field}>About you<textarea name="bio" value={profile.bio} onChange={updateField} maxLength={160} rows={4} placeholder="A little about yourself…" /><small>{profile.bio.length}/160</small></label>
+            <label className={styles.field}>About you<textarea name="bio" value={profile.bio} onChange={updateField} maxLength={160} rows={4} placeholder="A little about yourself…" /><small>{(profile.bio ?? "").length}/160</small></label>
             {notice && <p className={styles.notice} role="status">{notice}</p>}
             {error && <p className={styles.error} role="alert">{error}</p>}
             <button className={styles.save} type="submit" disabled={saving || uploading}>{saving ? "Saving changes…" : "Save changes"}</button>
