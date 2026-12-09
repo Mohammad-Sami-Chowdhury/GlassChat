@@ -42,6 +42,17 @@ router.post("/messages/:messageId/attachments", requireAuth, upload.single("file
       select: { id: true, conversationId: true },
     });
     if (!message) throw new HttpError(404, "Message not found", "MESSAGE_NOT_FOUND");
+    const conversation = await prisma.conversation.findUnique({
+      where: { id: message.conversationId },
+      select: { encryptionMode: true },
+    });
+    if (conversation?.encryptionMode === "e2ee") {
+      throw new HttpError(
+        409,
+        "Encrypted attachments are not enabled until the mobile client encrypts files before upload",
+        "E2EE_ATTACHMENTS_NOT_READY",
+      );
+    }
     const member = await prisma.conversationMember.findUnique({
       where: { conversationId_userId: { conversationId: message.conversationId, userId: req.user.id } },
       select: { id: true },

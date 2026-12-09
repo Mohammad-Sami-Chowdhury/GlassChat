@@ -18,6 +18,32 @@ async function requireMembership(conversationId, userId) {
   if (!member) throw new HttpError(404, "Conversation not found", "CONVERSATION_NOT_FOUND");
 }
 
+r.put("/conversations/:id/encryption", asyncHandler(async (req, res) => {
+  await requireMembership(req.params.id, req.user.id);
+  const conversation = await prisma.conversation.findUnique({
+    where: { id: req.params.id },
+    include: { members: { select: { userId: true } } },
+  });
+  if (!conversation) throw new HttpError(404, "Conversation not found", "CONVERSATION_NOT_FOUND");
+  if (conversation.encryptionMode === "e2ee") {
+    return res.json({ success: true, data: { encryptionMode: "e2ee" } });
+  }
+  const existingMessages = await prisma.message.count({ where: { conversationId: req.params.id } });
+  if (existingMessages > 0) {
+    throw new HttpError(409, "Enable E2EE before sending the first message; create a new conversation to avoid mixing plaintext history", "E2EE_REQUIRES_NEW_CONVERSATION");
+  }
+  const memberIds = conversation.members.map(member => member.userId);
+  const devices = await prisma.deviceKeyBundle.findMany({
+    where: { userId: { in: memberIds } }, select: { userId: true },
+  });
+  const usersWithKeys = new Set(devices.map(device => device.userId));
+  if (memberIds.some(id => !usersWithKeys.has(id))) {
+    throw new HttpError(409, "Every conversation member must register an encryption device first", "E2EE_KEYS_MISSING");
+  }
+  await prisma.conversation.update({ where: { id: req.params.id }, data: { encryptionMode: "e2ee" } });
+  res.json({ success: true, data: { encryptionMode: "e2ee" } });
+}));
+
 r.get("/conversations", asyncHandler(async (req, res) => {
   const conversations = await prisma.conversation.findMany({
     where: { members: { some: { userId: req.user.id } } },
@@ -64,13 +90,34 @@ r.get("/conversations/:id/messages", asyncHandler(async (req, res) => {
 }));
 
 r.post("/conversations/:id/messages", asyncHandler(async (req, res) => {
-  const { body, clientId } = z.object({
-    body: z.string().trim().min(1).max(5000),
-    clientId: z.string().trim().min(1).max(80).optional(),
-  }).parse(req.body);
   await requireMembership(req.params.id, req.user.id);
+  const conversation = await prisma.conversation.findUnique({
+    where: { id: req.params.id }, select: { encryptionMode: true },
+  });
+  const common = z.object({ clientId: z.string().trim().min(1).max(80).optional() });
+  let messageData;
+  if (conversation?.encryptionMode === "e2ee") {
+    const input = common.extend({
+      encryptedPayload: z.string().min(32).max(100000),
+      encryptionVersion: z.literal(1),
+      senderDeviceId: z.string().trim().min(1).max(160),
+    }).parse(req.body);
+    const senderDevice = await prisma.deviceKeyBundle.findUnique({
+      where: { userId_deviceId: { userId: req.user.id, deviceId: input.senderDeviceId } },
+      select: { deviceId: true },
+    });
+    if (!senderDevice) throw new HttpError(409, "Sender encryption device is not registered", "SENDER_DEVICE_NOT_REGISTERED");
+    messageData = {
+      conversationId: req.params.id, senderId: req.user.id, body: null,
+      encryptedPayload: input.encryptedPayload, encryptionVersion: input.encryptionVersion,
+      senderDeviceId: input.senderDeviceId, isEncrypted: true, clientId: input.clientId,
+    };
+  } else {
+    const input = common.extend({ body: z.string().trim().min(1).max(5000) }).parse(req.body);
+    messageData = { conversationId: req.params.id, senderId: req.user.id, body: input.body, clientId: input.clientId };
+  }
   const message = await prisma.message.create({
-    data: { conversationId: req.params.id, senderId: req.user.id, body, clientId },
+    data: messageData,
     include: messageInclude,
   });
   await prisma.conversation.update({ where: { id: req.params.id }, data: { updatedAt: new Date() } });
@@ -79,13 +126,36 @@ r.post("/conversations/:id/messages", asyncHandler(async (req, res) => {
 }));
 
 r.patch("/messages/:messageId", asyncHandler(async (req, res) => {
-  const { body } = z.object({ body: z.string().trim().min(1).max(5000) }).parse(req.body);
   const existing = await prisma.message.findUnique({ where: { id: req.params.messageId } });
   if (!existing || existing.senderId !== req.user.id) throw new HttpError(404, "Message not found", "MESSAGE_NOT_FOUND");
   await requireMembership(existing.conversationId, req.user.id);
+
+  let data;
+  if (existing.isEncrypted) {
+    const input = z.object({
+      encryptedPayload: z.string().min(32).max(100000),
+      encryptionVersion: z.literal(1),
+      senderDeviceId: z.string().trim().min(1).max(160),
+    }).parse(req.body);
+    const senderDevice = await prisma.deviceKeyBundle.findUnique({
+      where: { userId_deviceId: { userId: req.user.id, deviceId: input.senderDeviceId } },
+      select: { deviceId: true },
+    });
+    if (!senderDevice) throw new HttpError(409, "Sender encryption device is not registered", "SENDER_DEVICE_NOT_REGISTERED");
+    data = {
+      body: null,
+      encryptedPayload: input.encryptedPayload,
+      encryptionVersion: input.encryptionVersion,
+      senderDeviceId: input.senderDeviceId,
+    };
+  } else {
+    const input = z.object({ body: z.string().trim().min(1).max(5000) }).parse(req.body);
+    data = { body: input.body };
+  }
+
   const message = await prisma.message.update({
     where: { id: existing.id },
-    data: { body },
+    data,
     include: messageInclude,
   });
   res.json({ success: true, data: { message } });
