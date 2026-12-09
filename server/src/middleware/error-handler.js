@@ -1,5 +1,4 @@
 import { ZodError } from "zod";
-import { Prisma } from "@prisma/client";
 import multer from "multer";
 import { HttpError } from "../utils/http-error.js";
 import { env } from "../config/env.js";
