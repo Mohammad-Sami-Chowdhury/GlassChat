@@ -1,6 +1,6 @@
 "use client";
 
-const API_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000").replace(/\\/$/, "");
+const API_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000").replace(/\/$/, "");
 const AUTH_URL = `${new URL(API_URL).origin}/api/auth`;
 
 export async function signInWithGoogle(callbackURL = "/") {
