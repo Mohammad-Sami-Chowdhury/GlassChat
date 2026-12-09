@@ -225,7 +225,7 @@ export default function Home() {
           <div className="rail-bottom">
             <button className="rail-button" aria-label="Settings" onClick={() => router.push("/profile")}><Icon name="settings" /></button>
             <button className="rail-button profile-shortcut" aria-label="Open your profile" onClick={() => router.push("/profile")} title={user?.name || "Your profile"}>
-              {user?.image ? <img src={user.image} alt="" /> : <span>{(user?.name || "G").split(/\\s+/).slice(0, 2).map(part => part[0]).join("").toUpperCase()}</span>}
+              {user?.image ? <img src={user.image} alt="" /> : <span>{(user?.name || "G").split(/\s+/).slice(0, 2).map(part => part[0]).join("").toUpperCase()}</span>}
             </button>
           </div>
         </aside>
