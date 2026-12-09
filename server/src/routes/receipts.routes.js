@@ -43,6 +43,10 @@ router.put("/messages/:messageId/:state", asyncHandler(async (req, res) => {
 
 router.put("/conversations/:conversationId/read", asyncHandler(async (req, res) => {
   const { conversationId } = req.params;
+  const query = z.object({
+    cursor: z.string().optional(),
+    limit: z.coerce.number().int().min(1).max(500).default(100),
+  }).parse(req.query);
   const membership = await prisma.conversationMember.findUnique({
     where: { conversationId_userId: { conversationId, userId: req.user.id } },
     select: { id: true },
@@ -51,18 +55,32 @@ router.put("/conversations/:conversationId/read", asyncHandler(async (req, res) 
 
   const now = new Date();
   const unread = await prisma.message.findMany({
-    where: { conversationId, senderId: { not: req.user.id }, receipts: { none: { userId: req.user.id, readAt: { not: null } } } },
+    where: {
+      conversationId, senderId: { not: req.user.id },
+      receipts: { none: { userId: req.user.id, readAt: { not: null } } },
+    },
     select: { id: true },
-    take: 500,
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    take: query.limit + 1,
+    ...(query.cursor ? { skip: 1, cursor: { id: query.cursor } } : {}),
   });
-  if (unread.length) {
-    await prisma.$transaction(unread.map(({ id }) => prisma.messageReceipt.upsert({
+  const hasMore = unread.length > query.limit;
+  const batch = hasMore ? unread.slice(0, query.limit) : unread;
+  if (batch.length) {
+    await prisma.$transaction(batch.map(({ id }) => prisma.messageReceipt.upsert({
       where: { messageId_userId: { messageId: id, userId: req.user.id } },
       create: { messageId: id, userId: req.user.id, deliveredAt: now, readAt: now },
       update: { deliveredAt: now, readAt: now },
     })));
   }
-  res.json({ success: true, data: { updated: unread.length, readAt: now } });
+  res.json({
+    success: true,
+    data: {
+      updated: batch.length, readAt: now,
+      nextCursor: hasMore ? batch.at(-1)?.id ?? null : null,
+      hasMore,
+    },
+  });
 }));
 
 export default router;

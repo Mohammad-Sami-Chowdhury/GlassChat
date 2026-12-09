@@ -6,7 +6,8 @@ import { attachSocketServer } from "./socket/index.js";
 import logger from "./config/logger.js";
 
 const server = createServer(app);
-attachSocketServer(server);
+const io = attachSocketServer(server);
+app.set("io", io);
 
 let closing = false;
 
