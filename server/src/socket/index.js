@@ -9,6 +9,24 @@ import { serializableTransaction } from "../utils/prisma-transaction.js";
 import { deleteMessageAndAttachments } from "../services/attachment.service.js";
 
 const messageInclude = { sender: { select: { id: true, name: true, image: true, username: true } }, receipts: { select: { userId: true, deliveredAt: true, readAt: true } } };
+const messageWindows = new Map();
+
+function allowMessageSend(userId) {
+  const now = Date.now();
+  const recent = (messageWindows.get(userId) || []).filter(timestamp => now - timestamp < 60_000);
+  if (recent.length >= 60) {
+    messageWindows.set(userId, recent);
+    return false;
+  }
+  recent.push(now);
+  messageWindows.set(userId, recent);
+  if (messageWindows.size > 5000) {
+    for (const [id, timestamps] of messageWindows) {
+      if (!timestamps.some(timestamp => now - timestamp < 60_000)) messageWindows.delete(id);
+    }
+  }
+  return true;
+}
 
 export function attachSocketServer(server) {
   const io = new Server(server, {
@@ -53,6 +71,7 @@ export function attachSocketServer(server) {
 
     socket.on("message:send", async (payload = {}, ack = () => {}) => {
       try {
+        if (!allowMessageSend(userId)) return ack({ ok: false, code: "RATE_LIMITED" });
         if (typeof payload.conversationId !== "string") {
           return ack({ ok: false, code: "INVALID_MESSAGE" });
         }
@@ -64,12 +83,16 @@ export function attachSocketServer(server) {
         const conversation = await prisma.conversation.findUnique({
           where: { id: payload.conversationId }, select: { encryptionMode: true },
         });
-        const clientId = typeof payload.clientId === "string" ? payload.clientId.slice(0, 80) : undefined;
+        if (payload.clientId !== undefined &&
+            (typeof payload.clientId !== "string" || !payload.clientId.trim() || payload.clientId.trim().length > 80)) {
+          return ack({ ok: false, code: "INVALID_MESSAGE" });
+        }
+        const clientId = typeof payload.clientId === "string" ? payload.clientId.trim() : undefined;
         let data;
         if (conversation?.encryptionMode === "e2ee") {
           if (typeof payload.encryptedPayload !== "string" || payload.encryptedPayload.length < 32 ||
               payload.encryptedPayload.length > 100000 || payload.encryptionVersion !== 1 ||
-              typeof payload.senderDeviceId !== "string" || !payload.senderDeviceId) {
+              typeof payload.senderDeviceId !== "string" || !payload.senderDeviceId.trim() || payload.senderDeviceId.length > 160) {
             return ack({ ok: false, code: "INVALID_ENCRYPTED_MESSAGE" });
           }
           const senderDevice = await prisma.deviceKeyBundle.findUnique({
