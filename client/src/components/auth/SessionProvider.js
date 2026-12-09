@@ -1,0 +1,59 @@
+"use client";
+
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { getSession } from "@/lib/auth";
+
+const SessionContext = createContext({ session: null, user: null, loading: true, refreshSession: async () => {} });
+const PUBLIC_PATHS = ["/login", "/signup", "/forgot-password", "/reset-password", "/verify-email"];
+
+export function SessionProvider({ children }) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const [session, setSession] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const refreshSession = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const result = await getSession();
+      setSession(result?.session ? result : null);
+      return result?.session ? result : null;
+    } catch (requestError) {
+      setError(requestError.message || "Unable to check your session.");
+      setSession(null);
+      return null;
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { refreshSession(); }, [refreshSession]);
+
+  useEffect(() => {
+    if (loading) return;
+    const isPublic = PUBLIC_PATHS.some((path) => pathname === path || pathname.startsWith(path + "/"));
+    if (!session && !isPublic) router.replace("/login");
+    if (session && (pathname === "/login" || pathname === "/signup")) router.replace("/");
+  }, [loading, pathname, router, session]);
+
+  const value = useMemo(() => ({
+    session,
+    user: session?.user || null,
+    loading,
+    error,
+    refreshSession,
+  }), [session, loading, error, refreshSession]);
+
+  if (loading || (!session && !PUBLIC_PATHS.some((path) => pathname === path || pathname.startsWith(path + "/")))) {
+    return <main className="session-loading" aria-live="polite"><span className="session-spinner" />Checking your GlassChat session…</main>;
+  }
+
+  return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
+}
+
+export function useAuth() {
+  return useContext(SessionContext);
+}
