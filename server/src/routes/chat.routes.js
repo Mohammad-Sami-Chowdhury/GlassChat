@@ -117,6 +117,14 @@ r.post("/conversations", asyncHandler(async (req, res) => {
     }
     throw error;
   }
+  // A newly-created conversation must be joined by every connected member immediately.
+  // Otherwise the recipient is not in the conversation room until they reload or open it.
+  const io = req.app.get("io");
+  if (io) {
+    for (const memberId of ids) {
+      io.in("user:" + memberId).socketsJoin("conversation:" + conversation.id);
+    }
+  }
   res.status(201).json({ success: true, data: { conversation, existing: false } });
 }));
 
