@@ -1,103 +1,17 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/components/auth/SessionProvider";
+import { useSocket } from "@/app/providers/SocketProvider";
+import { apiRequest } from "@/lib/auth";
 import { GlassPanel } from "@/components/glass/GlassPanel";
 
-const initialChats = [
-  {
-    id: "maya",
-    name: "Maya Chen",
-    initials: "MC",
-    tone: "violet",
-    status: "online",
-    time: "9:42 AM",
-    unread: 2,
-    pinned: true,
-    message: "That sounds perfect. See you there!",
-    messages: [
-      { id: 1, from: "them", text: "Hey! Did you get a chance to look at the photos from yesterday?", time: "9:34 AM" },
-      { id: 2, from: "me", text: "Just went through them. The light in the last few is beautiful.", time: "9:36 AM", read: true },
-      { id: 3, from: "them", text: "Right? I think those are my favourites too.", time: "9:38 AM" },
-      { id: 4, from: "me", text: "We should go back this weekend if the weather holds up.", time: "9:40 AM", read: true },
-      { id: 5, from: "them", text: "That sounds perfect. See you there!", time: "9:42 AM" },
-    ],
-  },
-  {
-    id: "alex",
-    name: "Alex Rivera",
-    initials: "AR",
-    tone: "orange",
-    status: "away",
-    time: "9:18 AM",
-    unread: 0,
-    pinned: true,
-    message: "Sent you the latest version ✨",
-    messages: [
-      { id: 1, from: "them", text: "I pushed the latest version to the shared folder.", time: "9:12 AM" },
-      { id: 2, from: "me", text: "Amazing, I'll review it this morning.", time: "9:15 AM", read: true },
-      { id: 3, from: "them", text: "Sent you the latest version ✨", time: "9:18 AM" },
-    ],
-  },
-  {
-    id: "design",
-    name: "Design Friends",
-    initials: "DF",
-    tone: "pink",
-    status: "group",
-    time: "8:56 AM",
-    unread: 4,
-    group: true,
-    message: "Noah: The new glass treatment looks great",
-    messages: [
-      { id: 1, from: "them", author: "Noah", text: "The new glass treatment looks great.", time: "8:51 AM" },
-      { id: 2, from: "them", author: "Maya", text: "Agreed. The softer blur feels much nicer.", time: "8:54 AM" },
-      { id: 3, from: "them", author: "Noah", text: "Noah: The new glass treatment looks great", time: "8:56 AM" },
-    ],
-  },
-  {
-    id: "sam",
-    name: "Sam Wilson",
-    initials: "SW",
-    tone: "mint",
-    status: "offline",
-    time: "Yesterday",
-    unread: 0,
-    message: "Catch up soon!",
-    messages: [
-      { id: 1, from: "them", text: "It was great catching up. Let's do it again soon!", time: "Yesterday" },
-      { id: 2, from: "me", text: "Definitely. Have a good one!", time: "Yesterday", read: true },
-    ],
-  },
-  {
-    id: "jules",
-    name: "Jules Park",
-    initials: "JP",
-    tone: "blue",
-    status: "online",
-    time: "Yesterday",
-    unread: 0,
-    message: "Voice message · 0:18",
-    messages: [
-      { id: 1, from: "them", text: "Voice message · 0:18", time: "Yesterday" },
-    ],
-  },
-  {
-    id: "family",
-    name: "Family Group",
-    initials: "FG",
-    tone: "gold",
-    status: "group",
-    time: "Tue",
-    unread: 0,
-    group: true,
-    message: "Mum: Have a lovely day ❤️",
-    messages: [
-      { id: 1, from: "them", author: "Mum", text: "Have a lovely day ❤️", time: "Tuesday" },
-    ],
-  },
-];
+const API_BASE = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000/api/v1").replace(/\\/$/, "");
+const tones = ["violet", "orange", "pink", "mint", "blue", "gold"];
+const initials = (name = "") => name.trim().split(/\\s+/).slice(0, 2).map(part => part[0] || "").join("").toUpperCase() || "GC";
+const timeLabel = value => value ? new Date(value).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
+const dateLabel = value => value ? new Date(value).toLocaleDateString([], { month: "short", day: "numeric" }) : "";
 
 const iconPaths = {
   chats: "M21 11.5a8.5 8.5 0 0 1-8.5 8.5 9 9 0 0 1-4-.9L3 21l1.9-5.5a9 9 0 0 1-.9-4A8.5 8.5 0 0 1 12.5 3h.5a8.5 8.5 0 0 1 8 8v.5Z",
@@ -107,7 +21,6 @@ const iconPaths = {
   settings: "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-1.7 2.9-.2-.1a1.7 1.7 0 0 0-1.9.2l-.1.1h-3.4l-.1-.2a1.7 1.7 0 0 0-1.6-1.1 1.7 1.7 0 0 0-1.6 1.1l-.1.2H5.7l-.1-.2a1.7 1.7 0 0 0-1.9-.2l-.2.1-1.7-2.9.1-.1a1.7 1.7 0 0 0 .3-1.9l-.1-.2v-3.4l.2-.1a1.7 1.7 0 0 0 1.1-1.6 1.7 1.7 0 0 0-1.1-1.6l-.2-.1 1.7-2.9.2.1a1.7 1.7 0 0 0 1.9-.2l.1-.1h3.4l.1.2a1.7 1.7 0 0 0 1.6 1.1 1.7 1.7 0 0 0 1.6-1.1l.1-.2h3.4l.1.2a1.7 1.7 0 0 0 1.9.2l.2-.1 1.7 2.9-.1.1a1.7 1.7 0 0 0-.3 1.9l.1.2v3.4l-.2.1a1.7 1.7 0 0 0-1.1 1.6",
   search: "m20 20-4.4-4.4M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0Z",
   plus: "M12 5v14M5 12h14",
-  more: "M5 12h.01M12 12h.01M19 12h.01",
   video: "m15 10 5-3v10l-5-3v-4ZM3 6h12v12H3z",
   phone: "M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.4 19.4 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7l.5 2.8a2 2 0 0 1-.6 1.9L7.1 10.3a16 16 0 0 0 6 6l1.9-1.9a2 2 0 0 1 1.9-.6l2.8.5a2 2 0 0 1 1.7 2Z",
   info: "M12 16v-4m0-4h.01M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z",
@@ -118,253 +31,450 @@ const iconPaths = {
   close: "M18 6 6 18M6 6l12 12",
   check: "m5 12 4 4L19 6",
   shield: "M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z",
-  bell: "M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4",
+  download: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4m4-5 5 5 5-5m-5 5V3",
+  edit: "m16 4 4 4M4 20l4-.8L19 8a2.8 2.8 0 0 0-4-4L4 15l0 5Z",
+  trash: "M3 6h18m-2 0-.9 14H5.9L5 6m4 0V4h6v2m-5 4v6m4-6v6",
 };
 
 function Icon({ name, size = 19, className = "" }) {
-  return (
-    <svg className={className} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d={iconPaths[name] || iconPaths.chats} />
-    </svg>
-  );
+  return <svg className={className} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={iconPaths[name] || iconPaths.chats} /></svg>;
 }
-
-function Avatar({ chat, size = "md" }) {
-  return (
-    <span className={"avatar avatar-" + chat.tone + " avatar-" + size}>
-      {chat.initials}
-      {chat.status === "online" && <i className="presence-dot" />}
-    </span>
-  );
-}
-
 function GlassButton({ children, className = "", ...props }) {
-  return (
-    <button className={"glass-action " + className} {...props}>
-      {children}
-    </button>
-  );
+  return <button className={"glass-action " + className} {...props}>{children}</button>;
+}
+function Avatar({ person, size = "md", online = false }) {
+  const name = person?.name || "GlassChat";
+  return <span className={"avatar avatar-" + (person?.tone || "blue") + " avatar-" + size}>
+    {person?.image ? <img src={person.image} alt="" /> : initials(name)}
+    {online && <i className="presence-dot" />}
+  </span>;
+}
+function normalizeConversation(item, userId) {
+  const members = item.members || [];
+  const otherMembers = members.filter(member => member.userId !== userId).map(member => member.user || {});
+  const other = otherMembers[0] || {};
+  const latest = item.messages?.[0] || null;
+  const title = item.title || (item.isGroup ? otherMembers.map(member => member.name).filter(Boolean).join(", ") : other.name) || "Conversation";
+  return {
+    ...item,
+    name: title,
+    initials: initials(title),
+    image: item.isGroup ? null : other.image,
+    tone: tones[Math.abs((title || "").length) % tones.length],
+    group: Boolean(item.isGroup),
+    members: otherMembers,
+    latest,
+    message: latest?.body || (latest?.attachments?.[0]?.originalName) || "Start a conversation",
+    time: latest?.createdAt ? timeLabel(latest.createdAt) : dateLabel(item.updatedAt),
+    unread: item.unreadCount || 0,
+    status: "offline",
+  };
+}
+function normalizeMessage(message, userId) {
+  return {
+    ...message,
+    from: message.senderId === userId ? "me" : "them",
+    text: message.body || (message.isEncrypted ? "Encrypted message" : ""),
+    time: timeLabel(message.createdAt),
+    read: Boolean(message.receipts?.some(receipt => receipt.userId !== userId && receipt.readAt)),
+    delivered: Boolean(message.receipts?.some(receipt => receipt.userId !== userId && receipt.deliveredAt)),
+    attachments: message.attachments || [],
+  };
 }
 
 export default function Home() {
   const router = useRouter();
   const { user } = useAuth();
-  const [chats, setChats] = useState(initialChats);
-  const [activeId, setActiveId] = useState("maya");
+  const { socket, connected } = useSocket();
+  const [chats, setChats] = useState([]);
+  const [activeId, setActiveId] = useState(null);
+  const [messages, setMessages] = useState([]);
   const [mobileView, setMobileView] = useState("list");
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("All");
   const [draft, setDraft] = useState("");
   const [showDetails, setShowDetails] = useState(false);
   const [showNewChat, setShowNewChat] = useState(false);
-  const [newChatName, setNewChatName] = useState("");
+  const [newChatQuery, setNewChatQuery] = useState("");
+  const [userResults, setUserResults] = useState([]);
   const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [loadingChats, setLoadingChats] = useState(true);
+  const [loadingMessages, setLoadingMessages] = useState(false);
+  const [typingUsers, setTypingUsers] = useState({});
+  const [onlineUsers, setOnlineUsers] = useState({});
+  const [editingMessage, setEditingMessage] = useState(null);
+  const [editDraft, setEditDraft] = useState("");
+  const [nextCursor, setNextCursor] = useState(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [attachmentBusy, setAttachmentBusy] = useState(false);
+  const [error, setError] = useState("");
+  const messageStageRef = useRef(null);
+  const fileInputRef = useRef(null);
+  const typingTimerRef = useRef(null);
+  const typingActiveRef = useRef(false);
+  const activeIdRef = useRef(activeId);
+  activeIdRef.current = activeId;
 
-  const activeChat = chats.find((chat) => chat.id === activeId) || chats[0];
-  const visibleChats = useMemo(() => {
-    return chats.filter((chat) => {
-      const matchesQuery = (chat.name + " " + chat.message).toLowerCase().includes(query.toLowerCase());
-      const matchesFilter = filter === "All" || (filter === "Unread" && chat.unread > 0) || (filter === "Groups" && chat.group);
-      return matchesQuery && matchesFilter;
+  const activeChat = chats.find(chat => chat.id === activeId) || null;
+  const visibleChats = useMemo(() => chats.filter(chat => {
+    const matches = (chat.name + " " + chat.message).toLowerCase().includes(query.toLowerCase());
+    return matches && (filter === "All" || (filter === "Unread" && chat.unread > 0) || (filter === "Groups" && chat.group));
+  }), [chats, query, filter]);
+
+  const refreshConversations = useCallback(async (keepSelection = true) => {
+    try {
+      const result = await apiRequest("/conversations");
+      const rows = (result.data?.conversations || []).map(item => normalizeConversation(item, user.id));
+      setChats(rows);
+      setActiveId(current => {
+        if (keepSelection && current && rows.some(row => row.id === current)) return current;
+        return rows[0]?.id || null;
+      });
+      setError("");
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoadingChats(false);
+    }
+  }, [user?.id]);
+
+  const loadMessages = useCallback(async (conversationId, cursor = null, append = false) => {
+    if (!conversationId) return;
+    setLoadingMessages(true);
+    try {
+      const suffix = cursor ? "&cursor=" + encodeURIComponent(cursor) : "";
+      const result = await apiRequest("/conversations/" + encodeURIComponent(conversationId) + "/messages?limit=40" + suffix);
+      const rows = (result.data?.messages || []).map(item => normalizeMessage(item, user.id));
+      setMessages(current => append ? [...rows, ...current] : rows);
+      setNextCursor(result.data?.nextCursor || null);
+      setHasMore(Boolean(result.data?.nextCursor));
+      if (!append) requestAnimationFrame(() => {
+        if (messageStageRef.current) messageStageRef.current.scrollTop = messageStageRef.current.scrollHeight;
+      });
+      return rows;
+    } catch (err) {
+      setNotice(err.message);
+      return [];
+    } finally {
+      setLoadingMessages(false);
+    }
+  }, [user?.id]);
+
+  useEffect(() => { if (user?.id) refreshConversations(false); }, [user?.id, refreshConversations]);
+
+  useEffect(() => {
+    if (!activeId || !socket) return;
+    let cancelled = false;
+    socket.emit("conversation:join", { conversationId: activeId }, response => {
+      if (!response?.ok && !cancelled) setNotice("Could not join this conversation. Refresh and try again.");
     });
-  }, [chats, query, filter]);
+    loadMessages(activeId).then(rows => {
+      if (cancelled) return;
+      const unreadIds = (rows || []).filter(message => message.from === "them" && !message.read).map(message => message.id);
+      if (unreadIds.length) {
+        apiRequest("/conversations/" + encodeURIComponent(activeId) + "/read?limit=500", { method: "PUT" })
+          .then(() => setMessages(current => current.map(message => unreadIds.includes(message.id) ? { ...message, read: true } : message)))
+          .catch(err => setNotice(err.message));
+      }
+      setChats(current => current.map(chat => chat.id === activeId ? { ...chat, unread: 0 } : chat));
+    });
+    return () => { cancelled = true; };
+  }, [activeId, socket, loadMessages]);
 
-  function openChat(id) {
+  useEffect(() => {
+    if (!socket) return;
+    const onNew = message => {
+      const currentId = activeIdRef.current;
+      if (message.conversationId === currentId) {
+        setMessages(current => current.some(item => item.id === message.id) ? current : [...current, normalizeMessage(message, user.id)]);
+        if (message.senderId !== user.id) {
+          apiRequest("/messages/" + encodeURIComponent(message.id) + "/delivered", { method: "PUT" }).catch(() => {});
+          if (document.visibilityState === "visible") apiRequest("/messages/" + encodeURIComponent(message.id) + "/read", { method: "PUT" }).catch(() => {});
+        }
+        requestAnimationFrame(() => { if (messageStageRef.current) messageStageRef.current.scrollTop = messageStageRef.current.scrollHeight; });
+      }
+      setChats(current => {
+        const found = current.some(chat => chat.id === message.conversationId);
+        if (!found) { refreshConversations(); return current; }
+        return current.map(chat => chat.id === message.conversationId ? {
+          ...chat, latest: message, message: message.body || "Attachment", time: timeLabel(message.createdAt),
+          unread: message.senderId !== user.id && currentId !== message.conversationId ? chat.unread + 1 : chat.unread,
+        } : chat).sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
+      });
+    };
+    const onUpdated = message => setMessages(current => current.map(item => item.id === message.id ? normalizeMessage(message, user.id) : item));
+    const onDeleted = payload => setMessages(current => current.filter(item => item.id !== payload.messageId));
+    const onReceipt = payload => setMessages(current => current.map(item => item.id === payload.messageId ? {
+      ...item, delivered: item.delivered || Boolean(payload.deliveredAt), read: item.read || Boolean(payload.readAt),
+    } : item));
+    const onRead = payload => setMessages(current => current.map(item => payload.messageIds?.includes(item.id) ? { ...item, read: true, delivered: true } : item));
+    const onTyping = payload => {
+      if (payload.userId === user.id) return;
+      setTypingUsers(current => ({ ...current, [payload.conversationId + ":" + payload.userId]: payload.isTyping }));
+    };
+    const onPresence = payload => setOnlineUsers(current => ({ ...current, [payload.userId]: payload.online }));
+    socket.on("message:new", onNew);
+    socket.on("message:updated", onUpdated);
+    socket.on("message:deleted", onDeleted);
+    socket.on("message:receipt", onReceipt);
+    socket.on("messages:read", onRead);
+    socket.on("typing:update", onTyping);
+    socket.on("presence:update", onPresence);
+    return () => {
+      socket.off("message:new", onNew);
+      socket.off("message:updated", onUpdated);
+      socket.off("message:deleted", onDeleted);
+      socket.off("message:receipt", onReceipt);
+      socket.off("messages:read", onRead);
+      socket.off("typing:update", onTyping);
+      socket.off("presence:update", onPresence);
+    };
+  }, [socket, user?.id, refreshConversations]);
+
+  useEffect(() => () => {
+    clearTimeout(typingTimerRef.current);
+    if (typingActiveRef.current && activeIdRef.current) socket?.emit("typing:stop", { conversationId: activeIdRef.current });
+  }, [socket]);
+
+  useEffect(() => {
+    if (!showNewChat || newChatQuery.trim().length < 2) { setUserResults([]); return; }
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      apiRequest("/search?q=" + encodeURIComponent(newChatQuery.trim()) + "&limit=12", { signal: controller.signal })
+        .then(result => setUserResults(result.data?.users || []))
+        .catch(err => { if (err.name !== "AbortError") setNotice(err.message); });
+    }, 250);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [showNewChat, newChatQuery]);
+
+  async function openChat(id) {
     setActiveId(id);
     setMobileView("chat");
-    setChats((current) => current.map((chat) => chat.id === id ? { ...chat, unread: 0 } : chat));
+    setShowDetails(false);
   }
 
-  function sendMessage(event) {
-    event.preventDefault();
-    const text = draft.trim();
-    if (!text) return;
-    const now = new Date();
-    const time = now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-    setChats((current) => current.map((chat) => chat.id === activeId ? {
-      ...chat,
-      message: text,
-      time,
-      messages: [...chat.messages, { id: Date.now(), from: "me", text, time, read: false }],
-    } : chat));
-    setDraft("");
-    setNotice("Preview only — this message has not been sent to the server.");
+  function handleDraftChange(value) {
+    setDraft(value);
+    if (!socket || !activeId) return;
+    if (!typingActiveRef.current) {
+      typingActiveRef.current = true;
+      socket.emit("typing:start", { conversationId: activeId });
+    }
+    clearTimeout(typingTimerRef.current);
+    typingTimerRef.current = setTimeout(() => {
+      typingActiveRef.current = false;
+      socket.emit("typing:stop", { conversationId: activeId });
+    }, 1200);
   }
 
-  function createChat(event) {
+  async function sendMessage(event) {
     event.preventDefault();
-    const name = newChatName.trim();
-    if (!name) return;
-    const id = "new-" + Date.now();
-    const initials = name.split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
-    const chat = {
-      id, name, initials, tone: "blue", status: "offline", time: "Now", unread: 0,
-      message: "Start a conversation", messages: [],
-    };
-    setChats((current) => [chat, ...current]);
-    setNewChatName("");
-    setShowNewChat(false);
-    openChat(id);
+    const body = draft.trim();
+    if (!body || !activeId || busy) return;
+    setBusy(true);
+    const clientId = globalThis.crypto?.randomUUID?.() || "msg-" + Date.now() + "-" + Math.random().toString(36).slice(2);
+    try {
+      const result = await apiRequest("/conversations/" + encodeURIComponent(activeId) + "/messages", {
+        method: "POST", body: JSON.stringify({ body, clientId }),
+      });
+      const message = normalizeMessage(result.data.message, user.id);
+      setMessages(current => current.some(item => item.id === message.id) ? current : [...current, message]);
+      setDraft("");
+      clearTimeout(typingTimerRef.current);
+      typingActiveRef.current = false;
+      socket?.emit("typing:stop", { conversationId: activeId });
+      setChats(current => current.map(chat => chat.id === activeId ? { ...chat, message: body, time: timeLabel(message.createdAt), latest: message } : chat));
+      requestAnimationFrame(() => { if (messageStageRef.current) messageStageRef.current.scrollTop = messageStageRef.current.scrollHeight; });
+    } catch (err) { setNotice(err.message); }
+    finally { setBusy(false); }
   }
+
+  async function createConversation(person) {
+    setBusy(true);
+    try {
+      const result = await apiRequest("/conversations", {
+        method: "POST", body: JSON.stringify({ memberIds: [person.id] }),
+      });
+      setShowNewChat(false);
+      setNewChatQuery("");
+      await refreshConversations(false);
+      setActiveId(result.data.conversation.id);
+      setMobileView("chat");
+    } catch (err) { setNotice(err.message); }
+    finally { setBusy(false); }
+  }
+
+  async function uploadAttachment(file) {
+    if (!file || !activeId || attachmentBusy) return;
+    if (file.size > 15 * 1024 * 1024) { setNotice("Maximum file size is 15 MB."); return; }
+    setAttachmentBusy(true);
+    try {
+      const created = await apiRequest("/conversations/" + encodeURIComponent(activeId) + "/messages", {
+        method: "POST", body: JSON.stringify({ body: "📎 " + file.name.slice(0, 160), clientId: "file-" + (globalThis.crypto?.randomUUID?.() || Date.now()) }),
+      });
+      const messageId = created.data.message.id;
+      const form = new FormData();
+      form.append("file", file);
+      const uploaded = await fetch(API_BASE + "/attachments/messages/" + encodeURIComponent(messageId) + "/attachments", {
+        method: "POST", credentials: "include", body: form,
+      });
+      const data = await uploaded.json().catch(() => ({}));
+      if (!uploaded.ok) throw new Error(data.message || data.error?.message || "Attachment upload failed.");
+      await loadMessages(activeId);
+      setNotice("File uploaded successfully.");
+    } catch (err) { setNotice(err.message); }
+    finally { setAttachmentBusy(false); if (fileInputRef.current) fileInputRef.current.value = ""; }
+  }
+
+  async function downloadAttachment(attachmentId) {
+    try {
+      const result = await apiRequest("/attachments/" + encodeURIComponent(attachmentId) + "/download");
+      if (result.data?.url) window.open(result.data.url, "_blank", "noopener,noreferrer");
+    } catch (err) { setNotice(err.message); }
+  }
+
+  async function saveEdit(messageId) {
+    const body = editDraft.trim();
+    if (!body) return;
+    try {
+      const result = await apiRequest("/messages/" + encodeURIComponent(messageId), { method: "PATCH", body: JSON.stringify({ body }) });
+      setMessages(current => current.map(item => item.id === messageId ? normalizeMessage(result.data.message, user.id) : item));
+      setEditingMessage(null);
+      setEditDraft("");
+    } catch (err) { setNotice(err.message); }
+  }
+
+  async function deleteMessage(messageId) {
+    if (!window.confirm("Delete this message for everyone?")) return;
+    try {
+      await apiRequest("/messages/" + encodeURIComponent(messageId), { method: "DELETE" });
+      setMessages(current => current.filter(item => item.id !== messageId));
+    } catch (err) { setNotice(err.message); }
+  }
+
+  async function loadOlder() {
+    if (!nextCursor || !activeId || loadingMessages) return;
+    const previousHeight = messageStageRef.current?.scrollHeight || 0;
+    await loadMessages(activeId, nextCursor, true);
+    requestAnimationFrame(() => {
+      if (messageStageRef.current) messageStageRef.current.scrollTop = messageStageRef.current.scrollHeight - previousHeight;
+    });
+  }
+
+  const activeTyping = activeChat && Object.entries(typingUsers).some(([key, value]) => key.startsWith(activeChat.id + ":") && value);
+  const activeOnline = activeChat?.members?.some(member => onlineUsers[member.id] === true) || false;
 
   return (
     <main className="app-shell">
-      <div className="ambient ambient-one" />
-      <div className="ambient ambient-two" />
+      <div className="ambient ambient-one" /><div className="ambient ambient-two" />
       <div className="app-frame">
         <aside className="icon-rail">
-          <div className="brand-mark" aria-label="GlassChat">
-            <span className="brand-glyph"><i /><i /><i /></span>
-          </div>
+          <div className="brand-mark" aria-label="GlassChat"><span className="brand-glyph"><i /><i /><i /></span></div>
           <div className="rail-links">
             <button className="rail-button active" aria-label="Chats"><Icon name="chats" /></button>
-            <button className="rail-button" aria-label="Contacts" onClick={() => setNotice("Contacts will be available in the next frontend phase.")}><Icon name="contacts" /></button>
-            <button className="rail-button" aria-label="Calls" onClick={() => setNotice("Calling screens are planned for the calling phase.")}><Icon name="calls" /></button>
-            <button className="rail-button" aria-label="Archive" onClick={() => setNotice("Your archived conversations will appear here.")}><Icon name="archive" /></button>
+            <button className="rail-button" aria-label="Contacts" onClick={() => setShowNewChat(true)}><Icon name="contacts" /></button>
+            <button className="rail-button" aria-label="Calls" onClick={() => setNotice("Calling is a separate feature and is not connected to chat messaging.")}><Icon name="calls" /></button>
+            <button className="rail-button" aria-label="Archive" onClick={() => setNotice("Archive management is not available yet.")}><Icon name="archive" /></button>
           </div>
           <div className="rail-bottom">
             <button className="rail-button" aria-label="Settings" onClick={() => router.push("/profile")}><Icon name="settings" /></button>
             <button className="rail-button profile-shortcut" aria-label="Open your profile" onClick={() => router.push("/profile")} title={user?.name || "Your profile"}>
-              {user?.image ? <img src={user.image} alt="" /> : <span>{(user?.name || "G").split(/\s+/).slice(0, 2).map(part => part[0]).join("").toUpperCase()}</span>}
+              {user?.image ? <img src={user.image} alt="" /> : <span>{initials(user?.name)}</span>}
             </button>
           </div>
         </aside>
 
         <section className={"chat-sidebar " + (mobileView === "chat" ? "mobile-hidden" : "")}>
           <header className="sidebar-header">
-            <div>
-              <p className="eyebrow">YOUR SPACE</p>
-              <h1>Messages <span className="count-pill">{chats.length}</span></h1>
-            </div>
+            <div><p className="eyebrow">YOUR SPACE</p><h1>Messages <span className="count-pill">{chats.length}</span></h1></div>
             <div className="sidebar-head-actions">
-              <GlassButton aria-label="Open your profile" onClick={() => router.push("/profile")}><Icon name="settings" /></GlassButton>
-              <GlassButton aria-label="Start a new chat" onClick={() => setShowNewChat(true)}><Icon name="plus" /></GlassButton>
+              <GlassButton aria-label="Open profile" onClick={() => router.push("/profile")}><Icon name="settings" /></GlassButton>
+              <GlassButton aria-label="New conversation" onClick={() => setShowNewChat(true)}><Icon name="plus" /></GlassButton>
             </div>
           </header>
-
-          <label className="search-field">
-            <Icon name="search" size={17} />
-            <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search messages" aria-label="Search messages" />
-            <kbd>⌘ K</kbd>
-          </label>
-
+          <label className="search-field"><Icon name="search" size={17} /><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Search conversations" aria-label="Search conversations" /><kbd>⌘ K</kbd></label>
           <div className="filter-row" role="tablist" aria-label="Conversation filters">
-            {["All", "Unread", "Groups"].map((item) => (
-              <button key={item} role="tab" aria-selected={filter === item} className={"filter-chip " + (filter === item ? "selected" : "")} onClick={() => setFilter(item)}>
-                {item}
-                {item === "Unread" && <span className="filter-count">{chats.filter((chat) => chat.unread > 0).length}</span>}
-              </button>
-            ))}
+            {["All", "Unread", "Groups"].map(item => <button key={item} role="tab" aria-selected={filter === item} className={"filter-chip " + (filter === item ? "selected" : "")} onClick={() => setFilter(item)}>{item}{item === "Unread" && <span className="filter-count">{chats.filter(chat => chat.unread > 0).length}</span>}</button>)}
           </div>
-
           <div className="conversation-list">
-            <div className="list-caption">PINNED</div>
-            {visibleChats.filter((chat) => chat.pinned).map((chat) => (
+            {loadingChats ? <div className="empty-list">Loading conversations…</div> : visibleChats.map(chat => (
               <button key={chat.id} className={"conversation-item " + (activeId === chat.id ? "selected" : "")} onClick={() => openChat(chat.id)}>
-                <Avatar chat={chat} />
+                <Avatar person={chat} online={chat.members?.some(member => onlineUsers[member.id])} />
                 <span className="conversation-copy">
                   <span className="conversation-top"><strong>{chat.name}</strong><time>{chat.time}</time></span>
                   <span className="conversation-bottom"><span>{chat.message}</span>{chat.unread > 0 && <b className="unread-count">{chat.unread}</b>}</span>
                 </span>
               </button>
             ))}
-            <div className="list-caption recent-caption">ALL MESSAGES</div>
-            {visibleChats.filter((chat) => !chat.pinned).map((chat) => (
-              <button key={chat.id} className={"conversation-item " + (activeId === chat.id ? "selected" : "")} onClick={() => openChat(chat.id)}>
-                <Avatar chat={chat} />
-                <span className="conversation-copy">
-                  <span className="conversation-top"><strong>{chat.name}</strong><time>{chat.time}</time></span>
-                  <span className="conversation-bottom"><span>{chat.message}</span>{chat.unread > 0 && <b className="unread-count">{chat.unread}</b>}</span>
-                </span>
-              </button>
-            ))}
-            {visibleChats.length === 0 && <div className="empty-list">No conversations found.</div>}
+            {!loadingChats && !visibleChats.length && <div className="empty-list">{error || "No conversations yet. Start a new chat."}</div>}
           </div>
-
-          <footer className="sidebar-footer">
-            <span className="sync-indicator" />
-            <span>All caught up</span>
-            <span className="footer-spacer" />
-            <span className="encrypted-label"><Icon name="shield" size={13} /> Private by design</span>
-          </footer>
+          <footer className="sidebar-footer"><span className={"sync-indicator " + (!connected ? "sync-offline" : "")} /><span>{connected ? "Live connection" : "Reconnecting…"}</span><span className="footer-spacer" /><span className="encrypted-label"><Icon name="shield" size={13} /> Private by design</span></footer>
         </section>
 
         <section className={"conversation-panel " + (mobileView === "list" ? "mobile-hidden" : "")}>
-          <header className="conversation-header">
-            <div className="mobile-back-wrap">
-              <GlassButton className="mobile-back" aria-label="Back to conversations" onClick={() => setMobileView("list")}><Icon name="back" /></GlassButton>
-            </div>
-            <Avatar chat={activeChat} size="md" />
-            <div className="person-heading">
-              <strong>{activeChat.name}</strong>
-              <span>{activeChat.status === "online" ? "Active now" : activeChat.group ? "Group conversation" : activeChat.status === "away" ? "Away" : "Last seen recently"}</span>
-            </div>
-            <div className="header-actions">
-              <GlassButton aria-label="Start audio call" onClick={() => setNotice("Audio calling will connect to the call provider in a later phase.")}><Icon name="phone" /></GlassButton>
-              <GlassButton aria-label="Start video call" onClick={() => setNotice("Video calling will connect to the call provider in a later phase.")}><Icon name="video" /></GlassButton>
-              <span className="action-divider" />
-              <GlassButton aria-label="Conversation details" className={showDetails ? "action-active" : ""} onClick={() => setShowDetails((value) => !value)}><Icon name="info" /></GlassButton>
-            </div>
-          </header>
-
-          <div className="message-stage">
-            <div className="date-divider"><span />TODAY<span /></div>
-            <div className="message-stream">
-              {activeChat.messages.map((message) => (
-                <div key={message.id} className={"message-row " + (message.from === "me" ? "message-outgoing" : "message-incoming")}>
-                  {message.from === "them" && activeChat.group && <span className="message-author">{message.author || activeChat.name}</span>}
-                  <div className="message-bubble">
-                    <p>{message.text}</p>
-                    <span className="message-meta">{message.time}{message.from === "me" && <Icon name="check" size={13} className={message.read ? "read-check" : ""} />}</span>
+          {activeChat ? <>
+            <header className="conversation-header">
+              <div className="mobile-back-wrap"><GlassButton className="mobile-back" aria-label="Back to conversations" onClick={() => setMobileView("list")}><Icon name="back" /></GlassButton></div>
+              <Avatar person={activeChat} online={activeOnline} />
+              <div className="person-heading"><strong>{activeChat.name}</strong><span>{activeTyping ? "Typing…" : activeOnline ? "Active now" : activeChat.group ? "Group conversation" : "Offline"}</span></div>
+              <div className="header-actions">
+                <GlassButton aria-label="Audio call" onClick={() => setNotice("Audio calling is not connected yet.")}><Icon name="phone" /></GlassButton>
+                <GlassButton aria-label="Video call" onClick={() => setNotice("Video calling is not connected yet.")}><Icon name="video" /></GlassButton>
+                <span className="action-divider" />
+                <GlassButton aria-label="Conversation details" className={showDetails ? "action-active" : ""} onClick={() => setShowDetails(value => !value)}><Icon name="info" /></GlassButton>
+              </div>
+            </header>
+            <div className="message-stage" ref={messageStageRef}>
+              <div className="date-divider"><span />{messages[0]?.createdAt ? dateLabel(messages[0].createdAt) : "START OF CONVERSATION"}<span /></div>
+              {hasMore && <button className="load-older" onClick={loadOlder} disabled={loadingMessages}>{loadingMessages ? "Loading…" : "Load older messages"}</button>}
+              {loadingMessages && !messages.length && <div className="empty-list">Loading messages…</div>}
+              <div className="message-stream">
+                {messages.map(message => (
+                  <div key={message.id} className={"message-row " + (message.from === "me" ? "message-outgoing" : "message-incoming")}>
+                    {message.from === "them" && activeChat.group && <span className="message-author">{message.sender?.name || activeChat.name}</span>}
+                    <div className="message-bubble">
+                      {editingMessage === message.id ? <div className="edit-message-form"><textarea value={editDraft} onChange={event => setEditDraft(event.target.value)} rows={2} /><div><button onClick={() => saveEdit(message.id)}>Save</button><button onClick={() => setEditingMessage(null)}>Cancel</button></div></div> : <p>{message.text}</p>}
+                      {message.attachments.map(file => <button key={file.id} className="attachment-chip" onClick={() => downloadAttachment(file.id)}><Icon name="download" size={14} /><span>{file.originalName}</span><small>{Math.max(1, Math.round(file.sizeBytes / 1024))} KB</small></button>)}
+                      <span className="message-meta">{message.time}{message.from === "me" && <><Icon name="check" size={13} className={message.read ? "read-check" : ""} /><span>{message.read ? "Read" : message.delivered ? "Delivered" : "Sent"}</span></>}</span>
+                    </div>
+                    {message.from === "me" && <div className="message-tools"><button aria-label="Edit message" onClick={() => { setEditingMessage(message.id); setEditDraft(message.text); }}><Icon name="edit" size={13} /></button><button aria-label="Delete message" onClick={() => deleteMessage(message.id)}><Icon name="trash" size={13} /></button></div>}
                   </div>
-                </div>
-              ))}
+                ))}
+              </div>
+              {activeTyping && <div className="typing-indicator"><span className="typing-dots"><i /><i /><i /></span><span>{activeChat.name.split(" ")[0]} is typing</span></div>}
             </div>
-            <div className="typing-indicator"><span className="typing-dots"><i /><i /><i /></span><span>{activeChat.name.split(" ")[0] + " is typing"}</span></div>
-          </div>
-
-          <div className="composer-wrap">
-            <form className="message-composer" onSubmit={sendMessage}>
-              <GlassButton type="button" aria-label="Attach a file" onClick={() => setNotice("Attachments will be connected to secure upload in a later phase.")}><Icon name="paperclip" /></GlassButton>
-              <input value={draft} onChange={(event) => setDraft(event.target.value)} placeholder={"Message " + activeChat.name.split(" ")[0] + "..."} aria-label="Write a message" />
-              <GlassButton type="button" aria-label="Add emoji" onClick={() => setDraft((value) => value + " 😊")}><Icon name="smile" /></GlassButton>
-              <button className="send-button" type="submit" disabled={!draft.trim()} aria-label="Send message"><Icon name="send" size={18} /></button>
-            </form>
-            <p className="composer-hint"><Icon name="shield" size={12} /> End-to-end encryption UI preview · Server delivery not connected yet</p>
-          </div>
+            <div className="composer-wrap">
+              <form className="message-composer" onSubmit={sendMessage}>
+                <GlassButton type="button" aria-label="Attach a file" onClick={() => fileInputRef.current?.click()} disabled={attachmentBusy}><Icon name="paperclip" /></GlassButton>
+                <input value={draft} onChange={event => handleDraftChange(event.target.value)} placeholder={"Message " + activeChat.name.split(" ")[0] + "…"} aria-label="Write a message" />
+                <GlassButton type="button" aria-label="Add emoji" onClick={() => handleDraftChange(draft + " 😊")}><Icon name="smile" /></GlassButton>
+                <button className="send-button" type="submit" disabled={!draft.trim() || busy} aria-label="Send message"><Icon name="send" size={18} /></button>
+                <input ref={fileInputRef} type="file" hidden onChange={event => uploadAttachment(event.target.files?.[0])} />
+              </form>
+              <p className="composer-hint"><Icon name="shield" size={12} /> {attachmentBusy ? "Uploading securely…" : connected ? "Connected · Messages sync in real time" : "Waiting for live connection · Messages can still send"}</p>
+            </div>
+          </> : <div className="empty-conversation"><span className="brand-mark"><span className="brand-glyph"><i /><i /><i /></span></span><h2>Your conversations, in one place.</h2><p>Choose a conversation or start a new one.</p><button className="modal-submit" onClick={() => setShowNewChat(true)}>Start a conversation <Icon name="plus" size={17} /></button></div>}
         </section>
 
-        {showDetails && (
-          <aside className="details-panel">
-            <div className="details-top"><span>CONTACT DETAILS</span><GlassButton aria-label="Close details" onClick={() => setShowDetails(false)}><Icon name="close" size={17} /></GlassButton></div>
-            <div className="details-person"><Avatar chat={activeChat} size="xl" /><h2>{activeChat.name}</h2><p>{activeChat.status === "online" ? "Active now" : "GlassChat contact"}</p></div>
-            <div className="details-section"><span className="details-label">ABOUT</span><p>Making conversations feel a little more personal.</p></div>
-            <div className="details-section"><span className="details-label">PRIVACY</span><div className="privacy-row"><Icon name="shield" size={17} /><span>Encrypted conversation</span><span className="privacy-check">On</span></div></div>
-            <button className="details-link" onClick={() => setNotice("Contact profile editing will be added with the contacts feature.")}>View full profile <span>↗</span></button>
-          </aside>
-        )}
+        {showDetails && activeChat && <aside className="details-panel">
+          <div className="details-top"><span>CONVERSATION DETAILS</span><GlassButton aria-label="Close details" onClick={() => setShowDetails(false)}><Icon name="close" size={17} /></GlassButton></div>
+          <div className="details-person"><Avatar person={activeChat} size="xl" online={activeOnline} /><h2>{activeChat.name}</h2><p>{activeChat.group ? "Group conversation" : activeOnline ? "Active now" : "Offline"}</p></div>
+          <div className="details-section"><span className="details-label">MEMBERS</span>{activeChat.members?.map(member => <div className="member-row" key={member.id}><Avatar person={member} size="sm" online={onlineUsers[member.id]} /><span>{member.name}</span><small>{onlineUsers[member.id] ? "Online" : "Offline"}</small></div>)}</div>
+          <div className="details-section"><span className="details-label">PRIVACY</span><div className="privacy-row"><Icon name="shield" size={17} /><span>Conversation transport secured</span></div></div>
+        </aside>}
       </div>
 
-      {showNewChat && (
-        <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowNewChat(false); }}>
-          <GlassPanel className="new-chat-modal" variant="card" preset="prominent">
-            <div className="modal-heading"><div><p className="eyebrow">NEW CONVERSATION</p><h2>Start a chat</h2></div><GlassButton aria-label="Close dialog" onClick={() => setShowNewChat(false)}><Icon name="close" /></GlassButton></div>
-            <form onSubmit={createChat}>
-              <label className="modal-label" htmlFor="new-chat-name">Contact name</label>
-              <input id="new-chat-name" autoFocus value={newChatName} onChange={(event) => setNewChatName(event.target.value)} placeholder="Enter a name" />
-              <button className="modal-submit" type="submit" disabled={!newChatName.trim()}>Create conversation <Icon name="plus" size={17} /></button>
-            </form>
-          </GlassPanel>
-        </div>
-      )}
+      {showNewChat && <div className="modal-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setShowNewChat(false); }}>
+        <GlassPanel className="new-chat-modal" variant="card" preset="prominent">
+          <div className="modal-heading"><div><p className="eyebrow">NEW CONVERSATION</p><h2>Find someone</h2></div><GlassButton aria-label="Close dialog" onClick={() => setShowNewChat(false)}><Icon name="close" /></GlassButton></div>
+          <label className="modal-label" htmlFor="new-chat-search">Search by name or username</label>
+          <input id="new-chat-search" autoFocus value={newChatQuery} onChange={event => setNewChatQuery(event.target.value)} placeholder="Type at least 2 characters" />
+          <div className="user-search-results">{userResults.map(person => <button key={person.id} className="user-result" onClick={() => createConversation(person)} disabled={busy}><Avatar person={{...person,tone:"blue"}} size="sm" /><span><strong>{person.name}</strong><small>{person.username ? "@" + person.username : person.bio || "GlassChat user"}</small></span><Icon name="plus" size={16} /></button>)}{newChatQuery.trim().length >= 2 && !userResults.length && <p className="empty-list">No users found.</p>}</div>
+        </GlassPanel>
+      </div>}
 
-      {notice && (
-        <div className="notice-toast" role="status">
-          <span className="sync-indicator" />
-          <span>{notice}</span>
-          <button aria-label="Dismiss notice" onClick={() => setNotice("")}><Icon name="close" size={15} /></button>
-        </div>
-      )}
+      {notice && <div className="notice-toast" role="status"><span className="sync-indicator" /><span>{notice}</span><button aria-label="Dismiss notice" onClick={() => setNotice("")}><Icon name="close" size={15} /></button></div>}
     </main>
   );
 }
