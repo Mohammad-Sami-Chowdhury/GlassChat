@@ -164,9 +164,9 @@ export default function Home() {
   useEffect(() => { if (user?.id) refreshConversations(false); }, [user?.id, refreshConversations]);
 
   useEffect(() => {
-    if (!activeId || !socket) return;
+    if (!activeId) return;
     let cancelled = false;
-    socket.emit("conversation:join", { conversationId: activeId }, response => {
+    if (socket) socket.emit("conversation:join", { conversationId: activeId }, response => {
       if (!response?.ok && !cancelled) setNotice("Could not join this conversation. Refresh and try again.");
     });
     loadMessages(activeId).then(rows => {
