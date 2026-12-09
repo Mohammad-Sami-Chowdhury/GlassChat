@@ -1,21 +1,24 @@
 import { createServer } from "node:http";
 import app from "./app.js";
 import { env } from "./config/env.js";
-import { connectDatabase, disconnectDatabase } from "./config/prisma.js";
+import { connectDatabase, disconnectDatabase, prisma } from "./config/prisma.js";
 import { attachSocketServer } from "./socket/index.js";
 import logger from "./config/logger.js";
+import { retryPendingAttachmentCleanup } from "./services/attachment.service.js";
 
 const server = createServer(app);
 const io = attachSocketServer(server);
 app.set("io", io);
 
 let closing = false;
+let attachmentCleanupTimer;
 
 async function shutdown(signal, exitCode = 0) {
   if (closing) return;
   closing = true;
   logger.info({ signal }, "Graceful shutdown");
 
+  if (attachmentCleanupTimer) clearInterval(attachmentCleanupTimer);
   const timer = setTimeout(() => process.exit(1), 10000);
   timer.unref();
 
@@ -45,6 +48,11 @@ process.on("uncaughtException", error => {
 
 try {
   await connectDatabase();
+  await retryPendingAttachmentCleanup(prisma).catch(error => logger.error({ err: error }, "Initial attachment cleanup failed"));
+  attachmentCleanupTimer = setInterval(() => {
+    retryPendingAttachmentCleanup(prisma).catch(error => logger.error({ err: error }, "Scheduled attachment cleanup failed"));
+  }, 60_000);
+  attachmentCleanupTimer.unref();
   server.listen(env.PORT, "0.0.0.0", () => {
     logger.info({ port: env.PORT, mode: env.NODE_ENV }, "GlassChat API ready");
   });

@@ -12,6 +12,35 @@ if (env.cloudinaryEnabled) {
 }
 
 // Preserve metadata when provider deletion fails so an operational cleanup job can retry it.
+async function removeStoredAttachment(prisma, attachment) {
+  if (attachment.provider !== "cloudinary" || !env.cloudinaryEnabled) {
+    logger.warn({ attachmentId: attachment.id, provider: attachment.provider }, "Attachment requires provider cleanup");
+    return false;
+  }
+  try {
+    await cloudinary.uploader.destroy(attachment.publicId, {
+      resource_type: "raw",
+      type: "authenticated",
+    });
+    await prisma.attachment.delete({ where: { id: attachment.id } });
+    return true;
+  } catch (error) {
+    logger.error({ err: error, attachmentId: attachment.id }, "Attachment cleanup remains pending");
+    return false;
+  }
+}
+
+export async function retryPendingAttachmentCleanup(prisma, limit = 50) {
+  const pending = await prisma.attachment.findMany({
+    where: { scanStatus: "cleanup_pending" },
+    select: { id: true, provider: true, publicId: true },
+    orderBy: { createdAt: "asc" },
+    take: limit,
+  });
+  for (const attachment of pending) await removeStoredAttachment(prisma, attachment);
+  return pending.length;
+}
+
 export async function deleteMessageAndAttachments(prisma, messageId) {
   const attachments = await prisma.$transaction(async tx => {
     const rows = await tx.attachment.findMany({
@@ -26,20 +55,5 @@ export async function deleteMessageAndAttachments(prisma, messageId) {
     return rows;
   });
 
-  for (const attachment of attachments) {
-    try {
-      if (attachment.provider === "cloudinary" && env.cloudinaryEnabled) {
-        await cloudinary.uploader.destroy(attachment.publicId, {
-          resource_type: "raw",
-          type: "authenticated",
-        });
-      } else {
-        logger.warn({ attachmentId: attachment.id, provider: attachment.provider }, "Attachment requires provider cleanup");
-        continue;
-      }
-      await prisma.attachment.delete({ where: { id: attachment.id } });
-    } catch (error) {
-      logger.error({ err: error, attachmentId: attachment.id }, "Attachment cleanup remains pending");
-    }
-  }
+  for (const attachment of attachments) await removeStoredAttachment(prisma, attachment);
 }

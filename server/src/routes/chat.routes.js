@@ -70,7 +70,28 @@ r.post("/conversations", asyncHandler(async (req, res) => {
   if (found !== ids.length) throw new HttpError(400, "Unknown member", "USER_NOT_FOUND");
   const directKey = ids.length === 2 ? JSON.stringify([...ids].sort()) : null;
   if (directKey) {
-    const existing = await prisma.conversation.findUnique({ where: { directKey }, include: { members: { include: { user: { select: { id: true, name: true, image: true, username: true } } } } } });
+    const includeMembers = { members: { include: { user: { select: { id: true, name: true, image: true, username: true } } } } };
+    let existing = await prisma.conversation.findUnique({ where: { directKey }, include: includeMembers });
+    if (!existing) {
+      existing = await prisma.conversation.findFirst({
+        where: {
+          isGroup: false,
+          AND: ids.map(userId => ({ members: { some: { userId } } })),
+          members: { every: { userId: { in: ids } } },
+        },
+        include: includeMembers,
+      });
+      if (existing && !existing.directKey) {
+        try {
+          existing = await prisma.conversation.update({
+            where: { id: existing.id }, data: { directKey }, include: includeMembers,
+          });
+        } catch (error) {
+          if (error?.code !== "P2002") throw error;
+          existing = await prisma.conversation.findUnique({ where: { directKey }, include: includeMembers });
+        }
+      }
+    }
     if (existing) return res.json({ success: true, data: { conversation: existing, existing: true } });
   }
   let conversation;
