@@ -1,0 +1,31 @@
+.form { display: flex; flex-direction: column; gap: 17px; }
+.field { display: flex; flex-direction: column; gap: 8px; color: #b9c5d8; font-size: 10px; font-weight: 600; letter-spacing: .015em; }
+.field input, .passwordWrap { width: 100%; min-width: 0; height: 48px; }
+.field > input, .passwordWrap { border: 1px solid rgba(255,255,255,.11); border-radius: 12px; background: rgba(255,255,255,.045); box-shadow: inset 0 1px rgba(255,255,255,.025); }
+.field > input { padding: 0 14px; color: #f2f6ff; font-size: 12px; outline: none; transition: border-color .2s ease, background .2s ease, box-shadow .2s ease; }
+.field input::placeholder { color: #66758d; }
+.field > input:focus, .passwordWrap:focus-within { border-color: rgba(139,177,255,.55); background: rgba(255,255,255,.065); box-shadow: 0 0 0 3px rgba(103,145,225,.1); outline: none; }
+.passwordWrap { display: flex; align-items: center; }
+.passwordWrap input { flex: 1; width: 0; padding: 0 0 0 14px; border: 0; outline: 0; color: #f2f6ff; background: transparent; font-size: 12px; }
+.passwordWrap input:focus-visible { outline: 0; }
+.showPassword { height: 100%; padding: 0 13px; border: 0; color: #9bb8ee; background: transparent; font-size: 10px; font-weight: 650; cursor: pointer; }
+.showPassword:hover { color: #d4e3ff; }
+.formOptions { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: -2px; }
+.checkLabel { display: inline-flex; align-items: flex-start; gap: 8px; color: #8f9db2; font-size: 10px; line-height: 1.6; cursor: pointer; }
+.checkLabel input { width: 14px; height: 14px; flex: none; margin: 1px 0 0; accent-color: #80aaff; cursor: pointer; }
+.mutedNote { color: #74839b; font-size: 10px; }
+.terms { margin: 0 0 1px; }
+.termsText { color: #a9c5fb; }
+.submit { width: 100%; min-height: 49px; display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 2px; border: 1px solid rgba(166,194,255,.28); border-radius: 13px; color: #fff; background: linear-gradient(135deg,#789ff0,#4f76c9); box-shadow: 0 8px 22px rgba(64,103,190,.22), inset 0 1px rgba(255,255,255,.28); font-size: 12px; font-weight: 700; cursor: pointer; transition: transform .2s ease, filter .2s ease; }
+.submit:hover { transform: translateY(-1px); filter: brightness(1.08); }
+.submit:active { transform: translateY(0); }
+.submit:focus-visible, .showPassword:focus-visible { outline: 2px solid #a9c5fb; outline-offset: 3px; }
+.notice { margin: -4px 0 0; padding: 10px 12px; border: 1px solid rgba(139,177,255,.2); border-radius: 10px; color: #c5d8fb; background: rgba(93,132,204,.1); font-size: 10px; line-height: 1.6; }
+.legal { margin: 0; color: #6f7e94; font-size: 9px; line-height: 1.7; text-align: center; }
+.backLink { margin: 18px 0 0; text-align: center; }
+.backLink a { color: #8295b5; font-size: 10px; text-decoration: none; }
+.backLink a:hover { color: #c6d8fa; }
+@media (max-width: 760px) {
+  .form { gap: 15px; }
+  .field > input, .passwordWrap { height: 47px; }
+}
