@@ -8,7 +8,7 @@ import { sendNewMessagePush } from "../services/push.service.js";
 import { serializableTransaction } from "../utils/prisma-transaction.js";
 import { deleteMessageAndAttachments } from "../services/attachment.service.js";
 
-const messageInclude = { sender: { select: { id: true, name: true, image: true, username: true } }, receipts: { select: { userId: true, deliveredAt: true, readAt: true } } };
+const messageInclude = { sender: { select: { id: true, name: true, image: true, username: true } }, receipts: { select: { userId: true, deliveredAt: true, readAt: true } }, attachments: { select: { id: true, originalName: true, mimeType: true, sizeBytes: true, scanStatus: true, createdAt: true } } };
 const messageWindows = new Map();
 const userSockets = new Map();
 
@@ -67,6 +67,12 @@ export function attachSocketServer(server) {
   io.on("connection", socket => {
     const userId = socket.data.user.id;
     socket.join("user:" + userId);
+    void prisma.conversationMember.findMany({
+      where: { userId },
+      select: { conversationId: true },
+    }).then(memberships => Promise.all(
+      memberships.map(({ conversationId }) => socket.join("conversation:" + conversationId)),
+    )).catch(error => logger.warn({ err: error, userId }, "Conversation room subscription failed"));
     const socketSet = userSockets.get(userId) || new Set();
     const wasOffline = socketSet.size === 0;
     socketSet.add(socket.id);
