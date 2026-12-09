@@ -1,6 +1,6 @@
 "use client";
 
-const API_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000/api/v1").replace(/\\/$/, "");
+const API_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000/api/v1").replace(/\/$/, "");
 const AUTH_URL = `${new URL(API_URL).origin}/api/auth`;
 
 async function authRequest(endpoint, payload) {
