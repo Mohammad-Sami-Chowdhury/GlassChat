@@ -25,8 +25,9 @@ export default function SignupPage() {
 
   async function handleSubmit(event) {
     event.preventDefault();
+    const formElement = event.currentTarget;
     setNotice("");
-    const form = new FormData(event.currentTarget);
+    const form = new FormData(formElement);
     const password = form.get("password");
     if (password !== form.get("confirmPassword")) {
       setNotice("Your passwords do not match. Please check and try again.");
@@ -42,7 +43,7 @@ export default function SignupPage() {
         callbackURL: "/login",
       });
       setNotice("Your account has been created. Please check your email and verify your address before logging in.");
-      event.currentTarget.reset();
+      formElement.reset();
     } catch (error) {
       setNotice(error.message || "Unable to create your account. Please try again.");
     } finally {
