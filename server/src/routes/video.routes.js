@@ -38,6 +38,14 @@ router.post("/token", async (req, res, next) => {
     }).parse(req.body);
 
     await requireConversationMember(conversationId, req.user.id);
+    await prisma.callSession.updateMany({
+      where: {
+        conversationId,
+        status: "created",
+        createdAt: { lt: new Date(Date.now() - 2 * 60 * 1000) },
+      },
+      data: { status: "missed", endedAt: new Date(), activeConversationKey: null },
+    });
     let session = await prisma.callSession.findFirst({
       where: { conversationId, status: { in: ["created", "active"] } },
       orderBy: { createdAt: "desc" },
@@ -115,7 +123,7 @@ router.post("/calls/:callId/started", async (req, res, next) => {
       data: { status: "active", startedAt: session.startedAt || new Date() },
     });
     req.app.get("io")?.to("conversation:" + session.conversationId).emit("call:started", {
-      callId: session.id, conversationId: session.conversationId, startedAt: updated.startedAt,
+      callId: session.streamCallId, sessionId: session.id, conversationId: session.conversationId, startedAt: updated.startedAt,
     });
     res.json({ success: true, data: { call: updated } });
   } catch (error) {
@@ -137,7 +145,7 @@ router.post("/calls/:callId/end", async (req, res, next) => {
       data: { status: "ended", endedAt: new Date(), activeConversationKey: null },
     });
     req.app.get("io")?.to("conversation:" + session.conversationId).emit("call:ended", {
-      callId: session.id, conversationId: session.conversationId, endedBy: req.user.id,
+      callId: session.streamCallId, sessionId: session.id, conversationId: session.conversationId, endedBy: req.user.id,
     });
     res.json({ success: true, data: { ended: true, alreadyEnded: false } });
   } catch (error) {
