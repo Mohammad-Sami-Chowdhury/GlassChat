@@ -17,7 +17,7 @@ export default function ProfilePage() {
 
   useEffect(() => {
     let active = true;
-    apiRequest("/users/me")
+    apiRequest("/me")
       .then((result) => {
         if (active) setProfile({
           name: result.data.user.name || "",
@@ -43,7 +43,7 @@ export default function ProfilePage() {
     setNotice("");
     setError("");
     try {
-      const result = await apiRequest("/users/me", {
+      const result = await apiRequest("/me", {
         method: "PATCH",
         body: JSON.stringify({
           name: profile.name,
