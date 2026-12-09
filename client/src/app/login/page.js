@@ -63,7 +63,7 @@ export default function LoginPage() {
           </label>
           <div className={styles.formOptions}>
             <label className={styles.checkLabel}><input type="checkbox" name="remember" defaultChecked /> <span>Remember me</span></label>
-            <Link className={styles.mutedNote} href="/forgot-password">Forgot password?</Link>
+            <span className={styles.mutedNote}>Forgot password?</span>
           </div>
           <button className={styles.submit} type="submit" disabled={loading || googleLoading}>
             {loading ? "Logging in…" : <>Log in <span aria-hidden="true">→</span></>}
