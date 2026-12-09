@@ -199,3 +199,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid rgba(128, 170, 25
 
 /* Authentication session loading state */
 .session-loading{min-height:100svh;display:flex;align-items:center;justify-content:center;gap:12px;padding:24px;background:#080b12;color:#9eacc1;font-size:12px}.session-spinner{width:18px;height:18px;border:2px solid rgba(255,255,255,.16);border-top-color:#91b4fa;border-radius:50%;animation:session-spin .8s linear infinite}@keyframes session-spin{to{transform:rotate(360deg)}}
+
+
+/* Signed-in profile shortcuts */
+.sidebar-head-actions{display:flex;align-items:center;gap:8px}.profile-shortcut{display:grid;place-items:center;overflow:hidden;border:1px solid rgba(255,255,255,.14);border-radius:12px;background:linear-gradient(145deg,#83cdb7,#387e78);color:#07130f;font-size:10px;font-weight:800;cursor:pointer}.profile-shortcut img{width:100%;height:100%;object-fit:cover}.profile-shortcut span{display:grid;place-items:center;width:100%;height:100%}
