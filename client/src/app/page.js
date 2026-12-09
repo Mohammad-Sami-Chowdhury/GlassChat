@@ -115,7 +115,10 @@ export default function Home() {
   const typingActiveRef = useRef(false);
   const activeIdRef = useRef(activeId);
   const messageRequestRef = useRef(0);
+  const chatIdsRef = useRef(new Set());
   activeIdRef.current = activeId;
+
+  useEffect(() => { chatIdsRef.current = new Set(chats.map(chat => chat.id)); }, [chats]);
 
   const activeChat = chats.find(chat => chat.id === activeId) || null;
   const visibleChats = useMemo(() => chats.filter(chat => {
@@ -212,7 +215,7 @@ export default function Home() {
           unread: message.senderId !== user.id && currentId !== message.conversationId ? chat.unread + 1 : chat.unread,
         } : chat).sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
       });
-      if (!chats.some(chat => chat.id === message.conversationId)) refreshConversations();
+      if (!chatIdsRef.current.has(message.conversationId)) refreshConversations();
     };
     const onUpdated = message => setMessages(current => current.map(item => item.id === message.id ? normalizeMessage(message, user.id) : item));
     const onDeleted = payload => setMessages(current => current.filter(item => item.id !== payload.messageId));
