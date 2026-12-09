@@ -6,6 +6,7 @@ import { env } from "../config/env.js";
 import logger from "../config/logger.js";
 import { sendNewMessagePush } from "../services/push.service.js";
 import { serializableTransaction } from "../utils/prisma-transaction.js";
+import { deleteMessageAndAttachments } from "../services/attachment.service.js";
 
 const messageInclude = { sender: { select: { id: true, name: true, image: true, username: true } }, receipts: { select: { userId: true, deliveredAt: true, readAt: true } } };
 
@@ -188,7 +189,7 @@ export function attachSocketServer(server) {
           select: { id: true },
         });
         if (!membership) return ack({ ok: false, code: "FORBIDDEN" });
-        await prisma.message.delete({ where: { id: existing.id } });
+        await deleteMessageAndAttachments(prisma, existing.id);
         io.to("conversation:" + existing.conversationId).emit("message:deleted", {
           messageId: existing.id,
           conversationId: existing.conversationId,

@@ -6,6 +6,7 @@ import { asyncHandler } from "../middleware/async-handler.js";
 import { HttpError } from "../utils/http-error.js";
 import { sendNewMessagePush } from "../services/push.service.js";
 import { serializableTransaction } from "../utils/prisma-transaction.js";
+import { deleteMessageAndAttachments } from "../services/attachment.service.js";
 
 const r = Router();
 r.use(requireAuth);
@@ -216,7 +217,7 @@ r.delete("/messages/:messageId", asyncHandler(async (req, res) => {
   const existing = await prisma.message.findUnique({ where: { id: req.params.messageId } });
   if (!existing || existing.senderId !== req.user.id) throw new HttpError(404, "Message not found", "MESSAGE_NOT_FOUND");
   await requireMembership(existing.conversationId, req.user.id);
-  await prisma.message.delete({ where: { id: existing.id } });
+  await deleteMessageAndAttachments(prisma, existing.id);
   req.app.get("io")?.to("conversation:" + existing.conversationId).emit("message:deleted", {
     messageId: existing.id, conversationId: existing.conversationId,
   });

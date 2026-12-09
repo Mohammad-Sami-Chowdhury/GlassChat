@@ -10,7 +10,8 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("../config/prisma.js", () => ({
   prisma: {
-    message: { findUnique: mocks.findMessage },
+    $transaction: vi.fn(async (operations) => Promise.all(operations)),
+    message: { findUnique: mocks.findMessage, findFirst: vi.fn() },
     conversationMember: { findUnique: mocks.findMember },
     messageReceipt: { upsert: mocks.upsertReceipt },
   },

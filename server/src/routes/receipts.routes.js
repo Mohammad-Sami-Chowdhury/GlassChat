@@ -38,13 +38,14 @@ router.put("/messages/:messageId/:state", asyncHandler(async (req, res) => {
       ? { deliveredAt: now, readAt: now }
       : { deliveredAt: now },
   });
+  req.app.get("io")?.to("conversation:" + message.conversationId).emit("message:receipt", { messageId: message.id, conversationId: message.conversationId, userId: req.user.id, deliveredAt: receipt.deliveredAt, readAt: receipt.readAt });
   res.json({ success: true, data: { receipt } });
 }));
 
 router.put("/conversations/:conversationId/read", asyncHandler(async (req, res) => {
   const { conversationId } = req.params;
   const query = z.object({
-    cursor: z.string().optional(),
+    cursor: z.string().min(1).max(100).optional(),
     limit: z.coerce.number().int().min(1).max(500).default(100),
   }).parse(req.query);
   const membership = await prisma.conversationMember.findUnique({
@@ -53,6 +54,10 @@ router.put("/conversations/:conversationId/read", asyncHandler(async (req, res) 
   });
   if (!membership) throw new HttpError(404, "Conversation not found", "CONVERSATION_NOT_FOUND");
 
+  if (query.cursor) {
+    const cursorMessage = await prisma.message.findFirst({ where: { id: query.cursor, conversationId }, select: { id: true } });
+    if (!cursorMessage) throw new HttpError(400, "Invalid read cursor", "INVALID_CURSOR");
+  }
   const now = new Date();
   const unread = await prisma.message.findMany({
     where: {
@@ -72,6 +77,11 @@ router.put("/conversations/:conversationId/read", asyncHandler(async (req, res) 
       create: { messageId: id, userId: req.user.id, deliveredAt: now, readAt: now },
       update: { deliveredAt: now, readAt: now },
     })));
+  }
+  if (batch.length) {
+    req.app.get("io")?.to("conversation:" + conversationId).emit("messages:read", {
+      conversationId, userId: req.user.id, messageIds: batch.map(({ id }) => id), readAt: now,
+    });
   }
   res.json({
     success: true,

@@ -22,6 +22,11 @@ vi.mock("../config/env.js", () => ({
 }));
 vi.mock("../config/prisma.js", () => ({
   prisma: {
+    $transaction: vi.fn(async (operation) => operation({
+      conversation: { findUnique: mocks.conversationFindUnique, update: mocks.conversationUpdate },
+      message: { count: mocks.messageCount, create: mocks.messageCreate, update: mocks.messageUpdate },
+      deviceKeyBundle: { findMany: mocks.deviceFindMany, findUnique: mocks.deviceFindUnique },
+    })),
     conversationMember: { findUnique: mocks.memberFindUnique },
     conversation: { findUnique: mocks.conversationFindUnique, update: mocks.conversationUpdate },
     message: { count: mocks.messageCount, create: mocks.messageCreate, update: mocks.messageUpdate },
