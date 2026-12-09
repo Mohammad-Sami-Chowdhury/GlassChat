@@ -86,17 +86,39 @@ export function attachSocketServer(server) {
           }
           data = { conversationId: payload.conversationId, senderId: userId, body: payload.body.trim(), clientId };
         }
-        const message = await prisma.message.create({ data, include: messageInclude });
-        await prisma.conversation.update({
-          where: { id: payload.conversationId },
-          data: { updatedAt: new Date() },
-        });
+        const message = await prisma.$transaction(async tx => {
+          const current = await tx.conversation.findUnique({
+            where: { id: payload.conversationId }, select: { encryptionMode: true },
+          });
+          if (!current) throw new Error("CONVERSATION_NOT_FOUND");
+          if ((current.encryptionMode === "e2ee") !== Boolean(data.isEncrypted)) {
+            throw new Error("ENCRYPTION_MODE_CHANGED");
+          }
+          if (clientId) {
+            const previous = await tx.message.findUnique({
+              where: { senderId_clientId: { senderId: userId, clientId } },
+              include: messageInclude,
+            });
+            if (previous) {
+              if (previous.conversationId !== payload.conversationId) throw new Error("CLIENT_ID_CONFLICT");
+              return previous;
+            }
+          }
+          const created = await tx.message.create({ data, include: messageInclude });
+          await tx.conversation.update({
+            where: { id: payload.conversationId },
+            data: { updatedAt: new Date() },
+          });
+          return created;
+        }, { isolationLevel: "Serializable" });
         io.to("conversation:" + payload.conversationId).emit("message:new", message);
         void sendNewMessagePush({ conversationId: payload.conversationId, senderId: userId });
         ack({ ok: true, message });
       } catch (error) {
         logger.error({ err: error, userId }, "Socket message failed");
-        ack({ ok: false, code: "MESSAGE_SEND_FAILED" });
+        const code = error?.message === "ENCRYPTION_MODE_CHANGED" || error?.message === "CLIENT_ID_CONFLICT"
+          ? error.message : "MESSAGE_SEND_FAILED";
+        ack({ ok: false, code });
       }
     });
 

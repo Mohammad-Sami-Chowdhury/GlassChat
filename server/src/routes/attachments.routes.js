@@ -84,23 +84,32 @@ router.post("/messages/:messageId/attachments", requireAuth, upload.single("file
       stream.end(req.file.buffer);
     });
 
-    const attachment = await prisma.attachment.create({
-      data: {
-        messageId: message.id,
-        uploadedById: req.user.id,
-        provider: "cloudinary",
-        publicId: stored.public_id,
-        url: null,
-        originalName: req.file.originalname.slice(0, 180),
-        mimeType: req.file.mimetype,
-        sizeBytes: req.file.size,
-        scanStatus: "clean",
-      },
-      select: {
-        id: true, messageId: true, originalName: true, mimeType: true,
-        sizeBytes: true, scanStatus: true, createdAt: true,
-      },
-    });
+    let attachment;
+    try {
+      attachment = await prisma.attachment.create({
+        data: {
+          messageId: message.id,
+          uploadedById: req.user.id,
+          provider: "cloudinary",
+          publicId: stored.public_id,
+          url: null,
+          originalName: req.file.originalname.slice(0, 180),
+          mimeType: req.file.mimetype,
+          sizeBytes: req.file.size,
+          scanStatus: "clean",
+        },
+        select: {
+          id: true, messageId: true, originalName: true, mimeType: true,
+          sizeBytes: true, scanStatus: true, createdAt: true,
+        },
+      });
+    } catch (databaseError) {
+      await cloudinary.uploader.destroy(stored.public_id, { resource_type: "raw", type: "authenticated" })
+        .catch(cleanupError => {
+          req.log?.error?.({ err: cleanupError, publicId: stored.public_id }, "Orphaned attachment cleanup failed");
+        });
+      throw databaseError;
+    }
     res.status(201).json({ success: true, data: { attachment } });
   } catch (error) {
     next(error);
