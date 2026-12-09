@@ -92,6 +92,7 @@ export default function ProfilePage() {
       </header>
       <section className={styles.card}>
         <div className={styles.heading}><span>ACCOUNT SETTINGS</span><h1>Your profile</h1><p>Manage the details people see when they connect with you.</p></div>
+        {!authUser?.emailVerified && <p className={styles.verifyNotice}>Your email address is not verified yet. <Link href="/verify-email">Resend verification email</Link>.</p>}
         {loading ? <p className={styles.message}>Loading your profile…</p> : (
           <form onSubmit={handleSave}>
             <div className={styles.avatarRow}>
