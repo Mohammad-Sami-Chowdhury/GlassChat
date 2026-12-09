@@ -26,7 +26,7 @@ export default function RootLayout({ children }) {
   return (
     <html lang="en" data-lg-theme="dark" data-lg-mode="clear">
       <body className={geistSans.variable + " " + geistMono.variable}>
-        {children}
+        <SessionProvider>{children}</SessionProvider>
       </body>
     </html>
   );
