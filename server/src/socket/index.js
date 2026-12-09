@@ -121,7 +121,14 @@ export function attachSocketServer(server) {
         });
         if (!member) return ack({ ok: false, code: "FORBIDDEN" });
         await socket.join("conversation:" + id);
-        ack({ ok: true });
+        const members = await prisma.conversationMember.findMany({
+          where: { conversationId: id },
+          select: { userId: true },
+        });
+        const onlineUsers = members
+          .map(member => member.userId)
+          .filter(memberId => memberId !== userId && (userSockets.get(memberId)?.size || 0) > 0);
+        ack({ ok: true, onlineUsers });
       } catch {
         ack({ ok: false, code: "JOIN_FAILED" });
       }
