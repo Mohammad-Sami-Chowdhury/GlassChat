@@ -311,7 +311,7 @@ export default function Home() {
                 </div>
               ))}
             </div>
-            <div className="typing-indicator"><span className="typing-dots"><i /><i /><i /></span><span>Maya is typing</span></div>
+            <div className="typing-indicator"><span className="typing-dots"><i /><i /><i /></span><span>{activeChat.name.split(" ")[0] + " is typing"}</span></div>
           </div>
 
           <div className="composer-wrap">
