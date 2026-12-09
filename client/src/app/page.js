@@ -7,9 +7,9 @@ import { useSocket } from "@/app/providers/SocketProvider";
 import { apiRequest } from "@/lib/auth";
 import { GlassPanel } from "@/components/glass/GlassPanel";
 
-const API_BASE = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000/api/v1").replace(/\\/$/, "");
+const API_BASE = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000/api/v1").replace(/\/$/, "");
 const tones = ["violet", "orange", "pink", "mint", "blue", "gold"];
-const initials = (name = "") => name.trim().split(/\\s+/).slice(0, 2).map(part => part[0] || "").join("").toUpperCase() || "GC";
+const initials = (name = "") => name.trim().split(/\s+/).slice(0, 2).map(part => part[0] || "").join("").toUpperCase() || "GC";
 const timeLabel = value => value ? new Date(value).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
 const dateLabel = value => value ? new Date(value).toLocaleDateString([], { month: "short", day: "numeric" }) : "";
 
