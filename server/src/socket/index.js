@@ -10,6 +10,21 @@ import { deleteMessageAndAttachments } from "../services/attachment.service.js";
 
 const messageInclude = { sender: { select: { id: true, name: true, image: true, username: true } }, receipts: { select: { userId: true, deliveredAt: true, readAt: true } } };
 const messageWindows = new Map();
+const userSockets = new Map();
+
+async function broadcastPresence(io, userId, online) {
+  try {
+    const memberships = await prisma.conversationMember.findMany({
+      where: { userId },
+      select: { conversationId: true },
+    });
+    for (const { conversationId } of memberships) {
+      io.to("conversation:" + conversationId).emit("presence:update", { userId, online, lastSeenAt: online ? null : new Date().toISOString() });
+    }
+  } catch (error) {
+    logger.warn({ err: error, userId }, "Presence broadcast failed");
+  }
+}
 
 function allowMessageSend(userId) {
   const now = Date.now();
@@ -52,6 +67,43 @@ export function attachSocketServer(server) {
   io.on("connection", socket => {
     const userId = socket.data.user.id;
     socket.join("user:" + userId);
+    const socketSet = userSockets.get(userId) || new Set();
+    const wasOffline = socketSet.size === 0;
+    socketSet.add(socket.id);
+    userSockets.set(userId, socketSet);
+    if (wasOffline) void broadcastPresence(io, userId, true);
+
+    socket.on("typing:start", async (payload = {}, ack = () => {}) => {
+      try {
+        const conversationId = payload.conversationId;
+        if (typeof conversationId !== "string" || !conversationId) return ack({ ok: false, code: "INVALID_CONVERSATION" });
+        const member = await prisma.conversationMember.findUnique({
+          where: { conversationId_userId: { conversationId, userId } },
+          select: { id: true },
+        });
+        if (!member) return ack({ ok: false, code: "FORBIDDEN" });
+        socket.to("conversation:" + conversationId).emit("typing:update", { conversationId, userId, isTyping: true });
+        ack({ ok: true });
+      } catch {
+        ack({ ok: false, code: "TYPING_FAILED" });
+      }
+    });
+
+    socket.on("typing:stop", async (payload = {}, ack = () => {}) => {
+      try {
+        const conversationId = payload.conversationId;
+        if (typeof conversationId !== "string" || !conversationId) return ack({ ok: false, code: "INVALID_CONVERSATION" });
+        const member = await prisma.conversationMember.findUnique({
+          where: { conversationId_userId: { conversationId, userId } },
+          select: { id: true },
+        });
+        if (!member) return ack({ ok: false, code: "FORBIDDEN" });
+        socket.to("conversation:" + conversationId).emit("typing:update", { conversationId, userId, isTyping: false });
+        ack({ ok: true });
+      } catch {
+        ack({ ok: false, code: "TYPING_FAILED" });
+      }
+    });
 
     socket.on("conversation:join", async (payload = {}, ack = () => {}) => {
       try {
@@ -224,7 +276,15 @@ export function attachSocketServer(server) {
       }
     });
 
-    socket.on("disconnect", reason => logger.info({ userId, reason }, "Socket disconnected"));
+    socket.on("disconnect", reason => {
+      const activeSockets = userSockets.get(userId);
+      activeSockets?.delete(socket.id);
+      if (activeSockets?.size === 0) {
+        userSockets.delete(userId);
+        void broadcastPresence(io, userId, false);
+      }
+      logger.info({ userId, reason }, "Socket disconnected");
+    });
   });
 
   return io;
