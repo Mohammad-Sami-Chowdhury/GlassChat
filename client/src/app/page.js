@@ -177,7 +177,16 @@ export default function Home() {
     setNextCursor(null);
     setHasMore(false);
     if (socket) socket.emit("conversation:join", { conversationId: activeId }, response => {
-      if (!response?.ok && !cancelled) setNotice("Could not join this conversation. Refresh and try again.");
+      if (cancelled) return;
+      if (!response?.ok) {
+        setNotice("Could not join this conversation. Refresh and try again.");
+        return;
+      }
+      setOnlineUsers(current => {
+        const next = { ...current };
+        (response.onlineUsers || []).forEach(memberId => { next[memberId] = true; });
+        return next;
+      });
     });
     loadMessages(activeId).then(rows => {
       if (cancelled) return;
