@@ -11,7 +11,7 @@ import { deleteMessageAndAttachments } from "../services/attachment.service.js";
 const r = Router();
 r.use(requireAuth);
 
-const messageInclude = { sender: { select: { id: true, name: true, image: true, username: true } }, receipts: { select: { userId: true, deliveredAt: true, readAt: true } } };
+const messageInclude = { sender: { select: { id: true, name: true, image: true, username: true } }, receipts: { select: { userId: true, deliveredAt: true, readAt: true } }, attachments: { select: { id: true, originalName: true, mimeType: true, sizeBytes: true, scanStatus: true, createdAt: true } } };
 async function requireMembership(conversationId, userId) {
   const member = await prisma.conversationMember.findUnique({
     where: { conversationId_userId: { conversationId, userId } },
@@ -47,15 +47,25 @@ r.put("/conversations/:id/encryption", asyncHandler(async (req, res) => {
 }));
 
 r.get("/conversations", asyncHandler(async (req, res) => {
-  const conversations = await prisma.conversation.findMany({
+  const rows = await prisma.conversation.findMany({
     where: { members: { some: { userId: req.user.id } } },
     include: {
       members: { include: { user: { select: { id: true, name: true, image: true, username: true } } } },
-      messages: { orderBy: { createdAt: "desc" }, take: 1 },
+      messages: { orderBy: { createdAt: "desc" }, take: 1, include: messageInclude },
     },
     orderBy: { updatedAt: "desc" },
     take: 50,
   });
+  const conversations = await Promise.all(rows.map(async conversation => ({
+    ...conversation,
+    unreadCount: await prisma.message.count({
+      where: {
+        conversationId: conversation.id,
+        senderId: { not: req.user.id },
+        receipts: { none: { userId: req.user.id, readAt: { not: null } } },
+      },
+    }),
+  })));
   res.json({ success: true, data: { conversations } });
 }));
 
