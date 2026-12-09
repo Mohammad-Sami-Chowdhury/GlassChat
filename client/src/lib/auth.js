@@ -99,7 +99,8 @@ export async function apiRequest(path, options = {}) {
         ...options.headers,
       },
     });
-  } catch {
+  } catch (error) {
+    if (error?.name === "AbortError") throw error;
     throw new Error("Cannot connect to GlassChat server. Check that the backend is running.");
   }
   const result = await response.json().catch(() => ({}));
