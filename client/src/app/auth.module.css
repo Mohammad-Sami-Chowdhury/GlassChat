@@ -29,3 +29,10 @@
   .form { gap: 15px; }
   .field > input, .passwordWrap { height: 47px; }
 }
+
+.googleButton { width: 100%; min-height: 48px; display: flex; align-items: center; justify-content: center; gap: 11px; border: 1px solid rgba(255,255,255,.14); border-radius: 12px; color: #eef3fc; background: rgba(255,255,255,.055); font-size: 12px; font-weight: 650; cursor: pointer; transition: background .2s ease, border-color .2s ease, transform .2s ease; }
+.googleButton:hover:not(:disabled) { background: rgba(255,255,255,.09); border-color: rgba(255,255,255,.24); transform: translateY(-1px); }
+.googleButton:disabled { opacity: .65; cursor: wait; }
+.googleButton svg { width: 17px; height: 17px; flex: none; }
+.divider { display: flex; align-items: center; gap: 12px; color: #718099; font-size: 9px; text-transform: uppercase; letter-spacing: .08em; }
+.divider::before, .divider::after { content: ""; height: 1px; flex: 1; background: rgba(255,255,255,.09); }
