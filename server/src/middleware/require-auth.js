@@ -1,0 +1,2 @@
+import {fromNodeHeaders} from "better-auth/node";import {auth} from "../auth/index.js";import {HttpError} from "../utils/http-error.js";
+export async function requireAuth(req,res,next){try{const session=await auth.api.getSession({headers:fromNodeHeaders(req.headers)});if(!session?.user)throw new HttpError(401,"Authentication required","UNAUTHENTICATED");req.user=session.user;req.session=session.session;next()}catch(err){next(err)}}
