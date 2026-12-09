@@ -1,6 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useAuth } from "@/components/auth/SessionProvider";
 import { GlassPanel } from "@/components/glass/GlassPanel";
 
 const initialChats = [
@@ -145,6 +147,8 @@ function GlassButton({ children, className = "", ...props }) {
 }
 
 export default function Home() {
+  const router = useRouter();
+  const { user } = useAuth();
   const [chats, setChats] = useState(initialChats);
   const [activeId, setActiveId] = useState("maya");
   const [mobileView, setMobileView] = useState("list");
@@ -219,8 +223,10 @@ export default function Home() {
             <button className="rail-button" aria-label="Archive" onClick={() => setNotice("Your archived conversations will appear here.")}><Icon name="archive" /></button>
           </div>
           <div className="rail-bottom">
-            <button className="rail-button" aria-label="Settings" onClick={() => setNotice("Settings screens are coming next.")}><Icon name="settings" /></button>
-            <Avatar chat={{ initials: "SC", tone: "mint" }} size="sm" />
+            <button className="rail-button" aria-label="Settings" onClick={() => router.push("/profile")}><Icon name="settings" /></button>
+            <button className="rail-button profile-shortcut" aria-label="Open your profile" onClick={() => router.push("/profile")} title={user?.name || "Your profile"}>
+              {user?.image ? <img src={user.image} alt="" /> : <span>{(user?.name || "G").split(/\\s+/).slice(0, 2).map(part => part[0]).join("").toUpperCase()}</span>}
+            </button>
           </div>
         </aside>
 
@@ -230,7 +236,10 @@ export default function Home() {
               <p className="eyebrow">YOUR SPACE</p>
               <h1>Messages <span className="count-pill">{chats.length}</span></h1>
             </div>
-            <GlassButton aria-label="Start a new chat" onClick={() => setShowNewChat(true)}><Icon name="plus" /></GlassButton>
+            <div className="sidebar-head-actions">
+              <GlassButton aria-label="Open your profile" onClick={() => router.push("/profile")}><Icon name="settings" /></GlassButton>
+              <GlassButton aria-label="Start a new chat" onClick={() => setShowNewChat(true)}><Icon name="plus" /></GlassButton>
+            </div>
           </header>
 
           <label className="search-field">
