@@ -114,6 +114,7 @@ export default function Home() {
   const typingTimerRef = useRef(null);
   const typingActiveRef = useRef(false);
   const activeIdRef = useRef(activeId);
+  const messageRequestRef = useRef(0);
   activeIdRef.current = activeId;
 
   const activeChat = chats.find(chat => chat.id === activeId) || null;
@@ -141,23 +142,26 @@ export default function Home() {
 
   const loadMessages = useCallback(async (conversationId, cursor = null, append = false) => {
     if (!conversationId) return;
+    const requestId = ++messageRequestRef.current;
     setLoadingMessages(true);
     try {
       const suffix = cursor ? "&cursor=" + encodeURIComponent(cursor) : "";
       const result = await apiRequest("/conversations/" + encodeURIComponent(conversationId) + "/messages?limit=40" + suffix);
       const rows = (result.data?.messages || []).map(item => normalizeMessage(item, user.id));
-      setMessages(current => append ? [...rows, ...current] : rows);
-      setNextCursor(result.data?.nextCursor || null);
-      setHasMore(Boolean(result.data?.nextCursor));
-      if (!append) requestAnimationFrame(() => {
-        if (messageStageRef.current) messageStageRef.current.scrollTop = messageStageRef.current.scrollHeight;
-      });
+      if (requestId === messageRequestRef.current) {
+        setMessages(current => append ? [...rows, ...current] : rows);
+        setNextCursor(result.data?.nextCursor || null);
+        setHasMore(Boolean(result.data?.nextCursor));
+        if (!append) requestAnimationFrame(() => {
+          if (messageStageRef.current) messageStageRef.current.scrollTop = messageStageRef.current.scrollHeight;
+        });
+      }
       return rows;
     } catch (err) {
-      setNotice(err.message);
+      if (requestId === messageRequestRef.current) setNotice(err.message);
       return [];
     } finally {
-      setLoadingMessages(false);
+      if (requestId === messageRequestRef.current) setLoadingMessages(false);
     }
   }, [user?.id]);
 
@@ -166,6 +170,9 @@ export default function Home() {
   useEffect(() => {
     if (!activeId) return;
     let cancelled = false;
+    setMessages([]);
+    setNextCursor(null);
+    setHasMore(false);
     if (socket) socket.emit("conversation:join", { conversationId: activeId }, response => {
       if (!response?.ok && !cancelled) setNotice("Could not join this conversation. Refresh and try again.");
     });
