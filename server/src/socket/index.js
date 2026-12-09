@@ -1,2 +1,135 @@
-import {Server} from "socket.io";import {fromNodeHeaders} from "better-auth/node";import {auth} from "../auth/index.js";import {prisma} from "../config/prisma.js";import {env} from "../config/env.js";import logger from "../config/logger.js";
-export function attachSocketServer(server){const io=new Server(server,{cors:{origin:env.origins,credentials:true},connectTimeout:10000,pingTimeout:20000,pingInterval:25000,maxHttpBufferSize:1e6});io.use(async(socket,next)=>{try{const s=await auth.api.getSession({headers:fromNodeHeaders(socket.request.headers)});if(!s?.user)return next(new Error("UNAUTHENTICATED"));socket.data.user=s.user;next()}catch(e){logger.warn({err:e},"Socket session check failed");next(new Error("SESSION_CHECK_FAILED"))}});io.on("connection",socket=>{const userId=socket.data.user.id;socket.join("user:"+userId);socket.on("conversation:join",async(payload={},ack=()=>{})=>{try{const id=payload.conversationId;if(typeof id!=="string")return ack({ok:false,code:"INVALID_CONVERSATION"});const m=await prisma.conversationMember.findUnique({where:{conversationId_userId:{conversationId:id,userId}}});if(!m)return ack({ok:false,code:"FORBIDDEN"});socket.join("conversation:"+id);ack({ok:true})}catch{ack({ok:false,code:"JOIN_FAILED"})}});socket.on("message:send",async(p={},ack=()=>{})=>{try{if(typeof p.conversationId!=="string"||typeof p.body!=="string"||!p.body.trim()||p.body.length>5000)return ack({ok:false,code:"INVALID_MESSAGE"});const m=await prisma.conversationMember.findUnique({where:{conversationId_userId:{conversationId:p.conversationId,userId}}});if(!m)return ack({ok:false,code:"FORBIDDEN"});const message=await prisma.message.create({data:{conversationId:p.conversationId,senderId:userId,body:p.body.trim(),clientId:typeof p.clientId==="string"?p.clientId.slice(0,80):undefined},include:{sender:{select:{id:true,name:true,image:true}}}});await prisma.conversation.update({where:{id:p.conversationId},data:{updatedAt:new Date()}});io.to("conversation:"+p.conversationId).emit("message:new",message);ack({ok:true,message})}catch(e){logger.error({err:e,userId},"Socket message failed");ack({ok:false,code:"MESSAGE_SEND_FAILED"})}});socket.on("disconnect",reason=>logger.info({userId,reason},"Socket disconnected"))});return io}
+import { Server } from "socket.io";
+import { fromNodeHeaders } from "better-auth/node";
+import { auth } from "../auth/index.js";
+import { prisma } from "../config/prisma.js";
+import { env } from "../config/env.js";
+import logger from "../config/logger.js";
+
+const messageInclude = { sender: { select: { id: true, name: true, image: true, username: true } } };
+
+export function attachSocketServer(server) {
+  const io = new Server(server, {
+    cors: { origin: env.origins, credentials: true },
+    connectTimeout: 10000,
+    pingTimeout: 20000,
+    pingInterval: 25000,
+    maxHttpBufferSize: 1e6,
+  });
+
+  io.use(async (socket, next) => {
+    try {
+      const session = await auth.api.getSession({ headers: fromNodeHeaders(socket.request.headers) });
+      if (!session?.user) return next(new Error("UNAUTHENTICATED"));
+      socket.data.user = session.user;
+      next();
+    } catch (error) {
+      logger.warn({ err: error }, "Socket session check failed");
+      next(new Error("SESSION_CHECK_FAILED"));
+    }
+  });
+
+  io.on("connection", socket => {
+    const userId = socket.data.user.id;
+    socket.join("user:" + userId);
+
+    socket.on("conversation:join", async (payload = {}, ack = () => {}) => {
+      try {
+        const id = payload.conversationId;
+        if (typeof id !== "string" || !id) return ack({ ok: false, code: "INVALID_CONVERSATION" });
+        const member = await prisma.conversationMember.findUnique({
+          where: { conversationId_userId: { conversationId: id, userId } },
+          select: { id: true },
+        });
+        if (!member) return ack({ ok: false, code: "FORBIDDEN" });
+        await socket.join("conversation:" + id);
+        ack({ ok: true });
+      } catch {
+        ack({ ok: false, code: "JOIN_FAILED" });
+      }
+    });
+
+    socket.on("message:send", async (payload = {}, ack = () => {}) => {
+      try {
+        if (typeof payload.conversationId !== "string" || typeof payload.body !== "string" ||
+            !payload.body.trim() || payload.body.length > 5000) {
+          return ack({ ok: false, code: "INVALID_MESSAGE" });
+        }
+        const member = await prisma.conversationMember.findUnique({
+          where: { conversationId_userId: { conversationId: payload.conversationId, userId } },
+          select: { id: true },
+        });
+        if (!member) return ack({ ok: false, code: "FORBIDDEN" });
+        const message = await prisma.message.create({
+          data: {
+            conversationId: payload.conversationId,
+            senderId: userId,
+            body: payload.body.trim(),
+            clientId: typeof payload.clientId === "string" ? payload.clientId.slice(0, 80) : undefined,
+          },
+          include: messageInclude,
+        });
+        await prisma.conversation.update({
+          where: { id: payload.conversationId },
+          data: { updatedAt: new Date() },
+        });
+        io.to("conversation:" + payload.conversationId).emit("message:new", message);
+        ack({ ok: true, message });
+      } catch (error) {
+        logger.error({ err: error, userId }, "Socket message failed");
+        ack({ ok: false, code: "MESSAGE_SEND_FAILED" });
+      }
+    });
+
+    socket.on("message:edit", async (payload = {}, ack = () => {}) => {
+      try {
+        if (typeof payload.messageId !== "string" || typeof payload.body !== "string" ||
+            !payload.body.trim() || payload.body.length > 5000) {
+          return ack({ ok: false, code: "INVALID_MESSAGE" });
+        }
+        const existing = await prisma.message.findUnique({ where: { id: payload.messageId } });
+        if (!existing || existing.senderId !== userId) return ack({ ok: false, code: "MESSAGE_NOT_FOUND" });
+        const membership = await prisma.conversationMember.findUnique({
+          where: { conversationId_userId: { conversationId: existing.conversationId, userId } },
+          select: { id: true },
+        });
+        if (!membership) return ack({ ok: false, code: "FORBIDDEN" });
+        const message = await prisma.message.update({
+          where: { id: existing.id },
+          data: { body: payload.body.trim() },
+          include: messageInclude,
+        });
+        io.to("conversation:" + existing.conversationId).emit("message:updated", message);
+        ack({ ok: true, message });
+      } catch (error) {
+        logger.error({ err: error, userId }, "Socket message edit failed");
+        ack({ ok: false, code: "MESSAGE_EDIT_FAILED" });
+      }
+    });
+
+    socket.on("message:delete", async (payload = {}, ack = () => {}) => {
+      try {
+        if (typeof payload.messageId !== "string") return ack({ ok: false, code: "INVALID_MESSAGE" });
+        const existing = await prisma.message.findUnique({ where: { id: payload.messageId } });
+        if (!existing || existing.senderId !== userId) return ack({ ok: false, code: "MESSAGE_NOT_FOUND" });
+        const membership = await prisma.conversationMember.findUnique({
+          where: { conversationId_userId: { conversationId: existing.conversationId, userId } },
+          select: { id: true },
+        });
+        if (!membership) return ack({ ok: false, code: "FORBIDDEN" });
+        await prisma.message.delete({ where: { id: existing.id } });
+        io.to("conversation:" + existing.conversationId).emit("message:deleted", {
+          messageId: existing.id,
+          conversationId: existing.conversationId,
+        });
+        ack({ ok: true, messageId: existing.id });
+      } catch (error) {
+        logger.error({ err: error, userId }, "Socket message delete failed");
+        ack({ ok: false, code: "MESSAGE_DELETE_FAILED" });
+      }
+    });
+
+    socket.on("disconnect", reason => logger.info({ userId, reason }, "Socket disconnected"));
+  });
+
+  return io;
+}
