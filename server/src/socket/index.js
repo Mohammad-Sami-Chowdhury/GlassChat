@@ -5,8 +5,9 @@ import { prisma } from "../config/prisma.js";
 import { env } from "../config/env.js";
 import logger from "../config/logger.js";
 import { sendNewMessagePush } from "../services/push.service.js";
+import { serializableTransaction } from "../utils/prisma-transaction.js";
 
-const messageInclude = { sender: { select: { id: true, name: true, image: true, username: true } } };
+const messageInclude = { sender: { select: { id: true, name: true, image: true, username: true } }, receipts: { select: { userId: true, deliveredAt: true, readAt: true } } };
 
 export function attachSocketServer(server) {
   const io = new Server(server, {
@@ -86,34 +87,41 @@ export function attachSocketServer(server) {
           }
           data = { conversationId: payload.conversationId, senderId: userId, body: payload.body.trim(), clientId };
         }
-        const message = await prisma.$transaction(async tx => {
-          const current = await tx.conversation.findUnique({
-            where: { id: payload.conversationId }, select: { encryptionMode: true },
-          });
-          if (!current) throw new Error("CONVERSATION_NOT_FOUND");
-          if ((current.encryptionMode === "e2ee") !== Boolean(data.isEncrypted)) {
-            throw new Error("ENCRYPTION_MODE_CHANGED");
-          }
-          if (clientId) {
-            const previous = await tx.message.findUnique({
-              where: { senderId_clientId: { senderId: userId, clientId } },
-              include: messageInclude,
+        let result;
+        try {
+          result = await serializableTransaction(prisma, async tx => {
+            const current = await tx.conversation.findUnique({
+              where: { id: payload.conversationId }, select: { encryptionMode: true },
             });
-            if (previous) {
-              if (previous.conversationId !== payload.conversationId) throw new Error("CLIENT_ID_CONFLICT");
-              return previous;
+            if (!current) throw new Error("CONVERSATION_NOT_FOUND");
+            if ((current.encryptionMode === "e2ee") !== Boolean(data.isEncrypted)) throw new Error("ENCRYPTION_MODE_CHANGED");
+            if (clientId) {
+              const previous = await tx.message.findUnique({
+                where: { senderId_clientId: { senderId: userId, clientId } },
+                include: messageInclude,
+              });
+              if (previous) {
+                if (previous.conversationId !== payload.conversationId) throw new Error("CLIENT_ID_CONFLICT");
+                return { message: previous, created: false };
+              }
             }
-          }
-          const created = await tx.message.create({ data, include: messageInclude });
-          await tx.conversation.update({
-            where: { id: payload.conversationId },
-            data: { updatedAt: new Date() },
+            const created = await tx.message.create({ data, include: messageInclude });
+            await tx.conversation.update({ where: { id: payload.conversationId }, data: { updatedAt: new Date() } });
+            return { message: created, created: true };
           });
-          return created;
-        }, { isolationLevel: "Serializable" });
-        io.to("conversation:" + payload.conversationId).emit("message:new", message);
-        void sendNewMessagePush({ conversationId: payload.conversationId, senderId: userId });
-        ack({ ok: true, message });
+        } catch (error) {
+          if (error?.code !== "P2002" || !clientId) throw error;
+          const previous = await prisma.message.findUnique({
+            where: { senderId_clientId: { senderId: userId, clientId } }, include: messageInclude,
+          });
+          if (!previous || previous.conversationId !== payload.conversationId) throw new Error("CLIENT_ID_CONFLICT");
+          result = { message: previous, created: false };
+        }
+        if (result.created) {
+          io.to("conversation:" + payload.conversationId).emit("message:new", result.message);
+          void sendNewMessagePush({ conversationId: payload.conversationId, senderId: userId });
+        }
+        ack({ ok: true, message: result.message, duplicate: !result.created });
       } catch (error) {
         logger.error({ err: error, userId }, "Socket message failed");
         const code = error?.message === "ENCRYPTION_MODE_CHANGED" || error?.message === "CLIENT_ID_CONFLICT"

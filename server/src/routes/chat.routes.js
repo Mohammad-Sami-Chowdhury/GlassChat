@@ -5,6 +5,7 @@ import { requireAuth } from "../middleware/require-auth.js";
 import { asyncHandler } from "../middleware/async-handler.js";
 import { HttpError } from "../utils/http-error.js";
 import { sendNewMessagePush } from "../services/push.service.js";
+import { serializableTransaction } from "../utils/prisma-transaction.js";
 
 const r = Router();
 r.use(requireAuth);
@@ -20,7 +21,7 @@ async function requireMembership(conversationId, userId) {
 
 r.put("/conversations/:id/encryption", asyncHandler(async (req, res) => {
   await requireMembership(req.params.id, req.user.id);
-  await prisma.$transaction(async tx => {
+  await serializableTransaction(prisma, async tx => {
     const conversation = await tx.conversation.findUnique({
       where: { id: req.params.id },
       include: { members: { select: { userId: true } } },
@@ -40,7 +41,7 @@ r.put("/conversations/:id/encryption", asyncHandler(async (req, res) => {
       throw new HttpError(409, "Every conversation member must register an encryption device first", "E2EE_KEYS_MISSING");
     }
     await tx.conversation.update({ where: { id: req.params.id }, data: { encryptionMode: "e2ee" } });
-  }, { isolationLevel: "Serializable" });
+  });
   res.json({ success: true, data: { encryptionMode: "e2ee" } });
 }));
 
@@ -65,11 +66,25 @@ r.post("/conversations", asyncHandler(async (req, res) => {
   const ids = [...new Set([req.user.id, ...memberIds])];
   const found = await prisma.user.count({ where: { id: { in: ids } } });
   if (found !== ids.length) throw new HttpError(400, "Unknown member", "USER_NOT_FOUND");
-  const conversation = await prisma.conversation.create({
-    data: { title, isGroup: ids.length > 2, members: { create: ids.map(userId => ({ userId })) } },
+  const directKey = ids.length === 2 ? [...ids].sort().join(":") : null;
+  if (directKey) {
+    const existing = await prisma.conversation.findUnique({ where: { directKey }, include: { members: { include: { user: { select: { id: true, name: true, image: true, username: true } } } } } });
+    if (existing) return res.json({ success: true, data: { conversation: existing, existing: true } });
+  }
+  let conversation;
+  try {
+    conversation = await prisma.conversation.create({
+    data: { title, isGroup: ids.length > 2, directKey, members: { create: ids.map(userId => ({ userId })) } },
     include: { members: { include: { user: { select: { id: true, name: true, image: true, username: true } } } } },
-  });
-  res.status(201).json({ success: true, data: { conversation } });
+    });
+  } catch (error) {
+    if (directKey && error?.code === "P2002") {
+      conversation = await prisma.conversation.findUnique({ where: { directKey }, include: { members: { include: { user: { select: { id: true, name: true, image: true, username: true } } } } } });
+      if (conversation) return res.json({ success: true, data: { conversation, existing: true } });
+    }
+    throw error;
+  }
+  res.status(201).json({ success: true, data: { conversation, existing: false } });
 }));
 
 r.get("/conversations/:id/messages", asyncHandler(async (req, res) => {
@@ -116,33 +131,48 @@ r.post("/conversations/:id/messages", asyncHandler(async (req, res) => {
     const input = common.extend({ body: z.string().trim().min(1).max(5000) }).parse(req.body);
     messageData = { conversationId: req.params.id, senderId: req.user.id, body: input.body, clientId: input.clientId };
   }
-  const message = await prisma.$transaction(async tx => {
-    const current = await tx.conversation.findUnique({
-      where: { id: req.params.id }, select: { encryptionMode: true },
-    });
-    if (!current) throw new HttpError(404, "Conversation not found", "CONVERSATION_NOT_FOUND");
-    if ((current.encryptionMode === "e2ee") !== Boolean(messageData.isEncrypted)) {
-      throw new HttpError(409, "Conversation encryption mode changed; retry with the correct message format", "ENCRYPTION_MODE_CHANGED");
-    }
-    if (messageData.clientId) {
-      const previous = await tx.message.findUnique({
-        where: { senderId_clientId: { senderId: req.user.id, clientId: messageData.clientId } },
-        include: messageInclude,
+  let result;
+  try {
+    result = await serializableTransaction(prisma, async tx => {
+      const current = await tx.conversation.findUnique({
+        where: { id: req.params.id }, select: { encryptionMode: true },
       });
-      if (previous) {
-        if (previous.conversationId !== req.params.id) {
-          throw new HttpError(409, "clientId was already used for another conversation", "CLIENT_ID_CONFLICT");
-        }
-        return previous;
+      if (!current) throw new HttpError(404, "Conversation not found", "CONVERSATION_NOT_FOUND");
+      if ((current.encryptionMode === "e2ee") !== Boolean(messageData.isEncrypted)) {
+        throw new HttpError(409, "Conversation encryption mode changed; retry with the correct message format", "ENCRYPTION_MODE_CHANGED");
       }
+      if (messageData.clientId) {
+        const previous = await tx.message.findUnique({
+          where: { senderId_clientId: { senderId: req.user.id, clientId: messageData.clientId } },
+          include: messageInclude,
+        });
+        if (previous) {
+          if (previous.conversationId !== req.params.id) {
+            throw new HttpError(409, "clientId was already used for another conversation", "CLIENT_ID_CONFLICT");
+          }
+          return { message: previous, created: false };
+        }
+      }
+      const created = await tx.message.create({ data: messageData, include: messageInclude });
+      await tx.conversation.update({ where: { id: req.params.id }, data: { updatedAt: new Date() } });
+      return { message: created, created: true };
+    });
+  } catch (error) {
+    if (error?.code !== "P2002" || !messageData.clientId) throw error;
+    const previous = await prisma.message.findUnique({
+      where: { senderId_clientId: { senderId: req.user.id, clientId: messageData.clientId } },
+      include: messageInclude,
+    });
+    if (!previous || previous.conversationId !== req.params.id) {
+      throw new HttpError(409, "clientId was already used for another conversation", "CLIENT_ID_CONFLICT");
     }
-    const created = await tx.message.create({ data: messageData, include: messageInclude });
-    await tx.conversation.update({ where: { id: req.params.id }, data: { updatedAt: new Date() } });
-    return created;
-  }, { isolationLevel: "Serializable" });
-  req.app.get("io")?.to("conversation:" + req.params.id).emit("message:new", message);
-  void sendNewMessagePush({ conversationId: req.params.id, senderId: req.user.id });
-  res.status(201).json({ success: true, data: { message } });
+    result = { message: previous, created: false };
+  }
+  if (result.created) {
+    req.app.get("io")?.to("conversation:" + req.params.id).emit("message:new", result.message);
+    void sendNewMessagePush({ conversationId: req.params.id, senderId: req.user.id });
+  }
+  res.status(result.created ? 201 : 200).json({ success: true, data: { message: result.message, duplicate: !result.created } });
 }));
 
 r.patch("/messages/:messageId", asyncHandler(async (req, res) => {
