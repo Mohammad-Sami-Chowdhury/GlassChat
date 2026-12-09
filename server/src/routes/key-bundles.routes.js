@@ -21,7 +21,9 @@ const bundleSchema = z.object({
   oneTimePreKeys: z.array(z.object({
     keyId: z.string().min(1).max(80),
     publicKey,
-  })).max(100),
+  })).max(100).refine(keys => new Set(keys.map(key => key.keyId)).size === keys.length, {
+    message: "One-time prekey IDs must be unique",
+  }),
   keyVersion: z.number().int().positive().max(1000).default(1),
 });
 
@@ -29,15 +31,24 @@ const bundleSchema = z.object({
 router.put("/me", asyncHandler(async (req, res) => {
   const input = bundleSchema.parse(req.body);
 
+  const where = { userId_deviceId: { userId: req.user.id, deviceId: input.deviceId } };
+  const current = await prisma.deviceKeyBundle.findUnique({
+    where,
+    select: { identityKey: true },
+  });
+  if (current && current.identityKey !== input.identityKey) {
+    throw new HttpError(409, "A device identity key cannot be replaced in place; register a new device identity", "DEVICE_IDENTITY_KEY_CHANGED");
+  }
   const bundle = await prisma.deviceKeyBundle.upsert({
-    where: {
-      userId_deviceId: {
-        userId: req.user.id,
-        deviceId: input.deviceId,
-      },
-    },
+    where,
     create: { ...input, userId: req.user.id },
-    update: { ...input },
+    update: {
+      signedPreKey: input.signedPreKey,
+      signedPreKeyId: input.signedPreKeyId,
+      signedPreKeySignature: input.signedPreKeySignature,
+      oneTimePreKeys: input.oneTimePreKeys,
+      keyVersion: input.keyVersion,
+    },
     select: {
       deviceId: true,
       protocol: true,
@@ -107,19 +118,22 @@ router.get("/:userId/:deviceId", asyncHandler(async (req, res) => {
   const claimed = await serializableTransaction(prisma, async (tx) => {
     const current = await tx.deviceKeyBundle.findUnique({
       where,
-      select: { oneTimePreKeys: true },
+      select: { oneTimePreKeys: true, consumedOneTimePreKeyIds: true },
     });
 
     const available = Array.isArray(current?.oneTimePreKeys)
       ? current.oneTimePreKeys
       : [];
 
-    const oneTimePreKey = available[0] ?? null;
+    const consumed = Array.isArray(current?.consumedOneTimePreKeyIds)
+      ? current.consumedOneTimePreKeyIds
+      : [];
+    const oneTimePreKey = available.find(key => !consumed.includes(key.keyId)) ?? null;
 
     if (oneTimePreKey) {
       await tx.deviceKeyBundle.update({
         where,
-        data: { oneTimePreKeys: available.slice(1) },
+        data: { consumedOneTimePreKeyIds: [...consumed, oneTimePreKey.keyId] },
       });
     }
 
