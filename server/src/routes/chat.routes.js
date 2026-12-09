@@ -68,7 +68,7 @@ r.post("/conversations", asyncHandler(async (req, res) => {
   if (ids.length < 2) throw new HttpError(400, "A conversation needs at least one other member", "CONVERSATION_MEMBER_REQUIRED");
   const found = await prisma.user.count({ where: { id: { in: ids } } });
   if (found !== ids.length) throw new HttpError(400, "Unknown member", "USER_NOT_FOUND");
-  const directKey = ids.length === 2 ? [...ids].sort().join(":") : null;
+  const directKey = ids.length === 2 ? JSON.stringify([...ids].sort()) : null;
   if (directKey) {
     const existing = await prisma.conversation.findUnique({ where: { directKey }, include: { members: { include: { user: { select: { id: true, name: true, image: true, username: true } } } } } });
     if (existing) return res.json({ success: true, data: { conversation: existing, existing: true } });

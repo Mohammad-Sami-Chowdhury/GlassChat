@@ -49,15 +49,25 @@ router.post("/token", async (req, res, next) => {
         where: { conversationId },
         select: { userId: true },
       });
-      session = await prisma.callSession.create({
-        data: {
-          conversationId,
-          createdById: req.user.id,
-          streamCallId: "gc-" + randomUUID(),
-          status: "created",
-        },
-      });
-      created = true;
+      try {
+        session = await prisma.callSession.create({
+          data: {
+            conversationId,
+            createdById: req.user.id,
+            streamCallId: "gc-" + randomUUID(),
+            activeConversationKey: conversationId,
+            status: "created",
+          },
+        });
+        created = true;
+      } catch (error) {
+        if (error?.code !== "P2002") throw error;
+        session = await prisma.callSession.findFirst({
+          where: { activeConversationKey: conversationId },
+          orderBy: { createdAt: "desc" },
+        });
+        if (!session) throw error;
+      }
       const io = req.app.get("io");
       for (const member of members) {
         if (member.userId !== req.user.id) {
@@ -120,7 +130,7 @@ router.post("/calls/:callId/end", async (req, res, next) => {
 
     await prisma.callSession.update({
       where: { id: session.id },
-      data: { status: "ended", endedAt: new Date() },
+      data: { status: "ended", endedAt: new Date(), activeConversationKey: null },
     });
     req.app.get("io")?.to("conversation:" + session.conversationId).emit("call:ended", {
       callId: session.id, conversationId: session.conversationId, endedBy: req.user.id,

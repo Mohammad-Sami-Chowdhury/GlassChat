@@ -179,6 +179,7 @@ model CallSession {
   conversationId String
   createdById    String
   streamCallId   String   @unique
+  activeConversationKey String? @unique
   status         String   @default("created")
   startedAt      DateTime?
   endedAt        DateTime?
