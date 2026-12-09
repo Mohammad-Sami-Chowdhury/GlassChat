@@ -5,7 +5,7 @@ const schema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
   API_BASE_PATH: z.string().default("/api/v1"),
-  APP_ORIGINS: z.string().default("http://localhost:8081"),
+  APP_ORIGINS: z.string().default("http://localhost:3000,http://localhost:8081,http://localhost:19006"),
   DATABASE_URL: z.string().url(),
   BETTER_AUTH_SECRET: z.string().min(32),
   BETTER_AUTH_URL: z.string().url(),
@@ -42,7 +42,7 @@ if (!result.success) {
 const values = result.data;
 export const env = {
   ...values,
-  origins: values.APP_ORIGINS.split(",").map(value => value.trim()).filter(Boolean),
+  origins: [...new Set(values.APP_ORIGINS.split(",").map(value => value.trim()).filter(Boolean))],
   smtpEnabled: Boolean(values.SMTP_HOST && values.SMTP_USER && values.SMTP_PASS),
   smtpFrom: values.SMTP_FROM || values.SMTP_USER,
   googleEnabled: Boolean(values.GOOGLE_CLIENT_ID && values.GOOGLE_CLIENT_SECRET),

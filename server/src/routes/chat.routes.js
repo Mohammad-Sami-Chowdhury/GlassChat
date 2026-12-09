@@ -9,7 +9,7 @@ import { sendNewMessagePush } from "../services/push.service.js";
 const r = Router();
 r.use(requireAuth);
 
-const messageInclude = { sender: { select: { id: true, name: true, image: true, username: true } } };
+const messageInclude = { sender: { select: { id: true, name: true, image: true, username: true } }, receipts: { select: { userId: true, deliveredAt: true, readAt: true } } };
 async function requireMembership(conversationId, userId) {
   const member = await prisma.conversationMember.findUnique({
     where: { conversationId_userId: { conversationId, userId } },
