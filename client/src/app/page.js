@@ -186,12 +186,14 @@ export default function Home() {
     if (!socket) return;
     const onNew = message => {
       const currentId = activeIdRef.current;
+      if (message.senderId !== user.id) {
+        apiRequest("/messages/" + encodeURIComponent(message.id) + "/delivered", { method: "PUT" }).catch(() => {});
+        if (message.conversationId === currentId && document.visibilityState === "visible") {
+          apiRequest("/messages/" + encodeURIComponent(message.id) + "/read", { method: "PUT" }).catch(() => {});
+        }
+      }
       if (message.conversationId === currentId) {
         setMessages(current => current.some(item => item.id === message.id) ? current : [...current, normalizeMessage(message, user.id)]);
-        if (message.senderId !== user.id) {
-          apiRequest("/messages/" + encodeURIComponent(message.id) + "/delivered", { method: "PUT" }).catch(() => {});
-          if (document.visibilityState === "visible") apiRequest("/messages/" + encodeURIComponent(message.id) + "/read", { method: "PUT" }).catch(() => {});
-        }
         requestAnimationFrame(() => { if (messageStageRef.current) messageStageRef.current.scrollTop = messageStageRef.current.scrollHeight; });
       }
       setChats(current => {
