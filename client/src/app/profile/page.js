@@ -20,11 +20,11 @@ export default function ProfilePage() {
     apiRequest("/me")
       .then((result) => {
         if (active) setProfile({
-          name: result.data.user.name || "",
-          username: result.data.user.username || "",
-          bio: result.data.user.bio || "",
-          image: result.data.user.image || "",
-          email: result.data.user.email || authUser?.email || "",
+          name: result.data.user.name ?? "",
+          username: result.data.user.username ?? "",
+          bio: result.data.user.bio ?? "",
+          image: result.data.user.image ?? "",
+          email: result.data.user.email ?? authUser?.email ?? "",
         });
       })
       .catch((requestError) => active && setError(requestError.message))
@@ -52,7 +52,15 @@ export default function ProfilePage() {
           image: profile.image || null,
         }),
       });
-      setProfile((current) => ({ ...current, ...result.data.user, bio: result.data.user.bio ?? "" }));
+      setProfile((current) => ({
+        ...current,
+        ...result.data.user,
+        name: result.data.user.name ?? "",
+        username: result.data.user.username ?? "",
+        bio: result.data.user.bio ?? "",
+        image: result.data.user.image ?? "",
+        email: result.data.user.email ?? current.email ?? authUser?.email ?? "",
+      }));
       setNotice("Your profile has been saved.");
     } catch (requestError) {
       setError(requestError.message || "Could not save your profile.");
