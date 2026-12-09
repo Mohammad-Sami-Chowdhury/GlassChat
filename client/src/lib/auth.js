@@ -1,9 +1,10 @@
 "use client";
 
 const API_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000").replace(/\\/$/, "");
+const AUTH_URL = `${new URL(API_URL).origin}/api/auth`;
 
 export async function signInWithGoogle(callbackURL = "/") {
-  const response = await fetch(`${API_URL}/api/auth/sign-in/social`, {
+  const response = await fetch(`${AUTH_URL}/sign-in/social`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     credentials: "include",
