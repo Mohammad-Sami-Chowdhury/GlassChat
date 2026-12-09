@@ -76,8 +76,8 @@ function normalizeMessage(message, userId) {
     from: message.senderId === userId ? "me" : "them",
     text: message.body || (message.isEncrypted ? "Encrypted message" : ""),
     time: timeLabel(message.createdAt),
-    read: Boolean(message.receipts?.some(receipt => receipt.userId !== userId && receipt.readAt)),
-    delivered: Boolean(message.receipts?.some(receipt => receipt.userId !== userId && receipt.deliveredAt)),
+    read: Boolean(message.receipts?.some(receipt => (message.senderId === userId ? receipt.userId !== userId : receipt.userId === userId) && receipt.readAt)),
+    delivered: Boolean(message.receipts?.some(receipt => (message.senderId === userId ? receipt.userId !== userId : receipt.userId === userId) && receipt.deliveredAt)),
     attachments: message.attachments || [],
   };
 }
@@ -196,12 +196,14 @@ export default function Home() {
       }
       setChats(current => {
         const found = current.some(chat => chat.id === message.conversationId);
-        if (!found) { refreshConversations(); return current; }
+        if (!found) return current;
         return current.map(chat => chat.id === message.conversationId ? {
-          ...chat, latest: message, message: message.body || "Attachment", time: timeLabel(message.createdAt),
+          ...chat, latest: message, message: message.body || message.attachments?.[0]?.originalName || "Attachment",
+          time: timeLabel(message.createdAt), updatedAt: message.createdAt,
           unread: message.senderId !== user.id && currentId !== message.conversationId ? chat.unread + 1 : chat.unread,
         } : chat).sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
       });
+      if (!chats.some(chat => chat.id === message.conversationId)) refreshConversations();
     };
     const onUpdated = message => setMessages(current => current.map(item => item.id === message.id ? normalizeMessage(message, user.id) : item));
     const onDeleted = payload => setMessages(current => current.filter(item => item.id !== payload.messageId));
