@@ -195,3 +195,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid rgba(128, 170, 25
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+
+/* Authentication session loading state */
+.session-loading{min-height:100svh;display:flex;align-items:center;justify-content:center;gap:12px;padding:24px;background:#080b12;color:#9eacc1;font-size:12px}.session-spinner{width:18px;height:18px;border:2px solid rgba(255,255,255,.16);border-top-color:#91b4fa;border-radius:50%;animation:session-spin .8s linear infinite}@keyframes session-spin{to{transform:rotate(360deg)}}
