@@ -110,6 +110,15 @@ router.post("/messages/:messageId/attachments", requireAuth, upload.single("file
         });
       throw databaseError;
     }
+    const updatedMessage = await prisma.message.findUnique({
+      where: { id: message.id },
+      include: {
+        sender: { select: { id: true, name: true, image: true, username: true } },
+        receipts: { select: { userId: true, deliveredAt: true, readAt: true } },
+        attachments: { select: { id: true, originalName: true, mimeType: true, sizeBytes: true, scanStatus: true, createdAt: true } },
+      },
+    });
+    req.app.get("io")?.to("conversation:" + message.conversationId).emit("message:updated", updatedMessage);
     res.status(201).json({ success: true, data: { attachment } });
   } catch (error) {
     next(error);
