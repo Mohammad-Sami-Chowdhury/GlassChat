@@ -4,6 +4,7 @@ import { auth } from "../auth/index.js";
 import { prisma } from "../config/prisma.js";
 import { env } from "../config/env.js";
 import logger from "../config/logger.js";
+import { sendNewMessagePush } from "../services/push.service.js";
 
 const messageInclude = { sender: { select: { id: true, name: true, image: true, username: true } } };
 
@@ -73,6 +74,7 @@ export function attachSocketServer(server) {
           data: { updatedAt: new Date() },
         });
         io.to("conversation:" + payload.conversationId).emit("message:new", message);
+        void sendNewMessagePush({ conversationId: payload.conversationId, senderId: userId });
         ack({ ok: true, message });
       } catch (error) {
         logger.error({ err: error, userId }, "Socket message failed");

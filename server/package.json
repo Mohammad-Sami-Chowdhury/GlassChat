@@ -9,20 +9,25 @@
   "scripts": {
     "dev": "node --watch src/index.js",
     "start": "node src/index.js",
-    "check": "node --check src/index.js && node --check src/app.js",
+    "check": "node --check src/index.js && node --check src/app.js && node --check src/middleware/distributed-rate-limit.js && node --check src/services/push.service.js && node --check src/routes/receipts.routes.js && node --check src/routes/push-devices.routes.js && node --check src/routes/key-bundles.routes.js && node --check src/routes/attachments.routes.js && node --check src/routes/video.routes.js",
     "prisma:generate": "prisma generate",
     "prisma:validate": "prisma validate",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
-    "db:studio": "prisma studio"
+    "db:studio": "prisma studio",
+    "test": "vitest run"
   },
   "dependencies": {
+    "@parse/node-apn": "^7.1.0",
     "@prisma/client": "^6.19.0",
+    "@upstash/ratelimit": "^2.0.6",
+    "@upstash/redis": "^1.35.6",
     "better-auth": "^1.4.5",
     "cloudinary": "^2.7.0",
     "cors": "^2.8.5",
     "dotenv": "^17.2.3",
     "express": "^5.1.0",
+    "firebase-admin": "^13.5.0",
     "helmet": "^8.1.0",
     "jsonwebtoken": "^9.0.2",
     "multer": "^2.0.2",
@@ -33,6 +38,8 @@
     "zod": "^4.1.12"
   },
   "devDependencies": {
-    "prisma": "^6.19.0"
+    "prisma": "^6.19.0",
+    "supertest": "^7.1.4",
+    "vitest": "^3.2.4"
   }
 }
