@@ -64,14 +64,12 @@ function StreamCallMedia({ call, callType, onJoined, onHangup, onError }) {
     let cancelled = false;
     const join = async () => {
       try {
-        // Join first, then explicitly enable the local tracks. This follows the
-        // Stream SDK lifecycle and avoids call-type defaults re-muting mobile mics.
-        if (call.state.callingState !== CallingState.JOINED) await call.join();
-        if (callType === "audio") await call.camera.disable();
-        else await call.camera.enable();
+        // Prepare local media before joining. Keep this order consistent with
+        // the last known working call flow and Stream's pre-join media setup.
         if (callType === "audio") await call.camera.disable();
         else await call.camera.enable();
         await call.microphone.enable();
+        if (call.state.callingState !== CallingState.JOINED) await call.join();
 
         // Log browser-reported processing flags to help diagnose device-specific
         // echo issues (for example, iOS Safari/Chrome). No audio is recorded.
