@@ -98,3 +98,50 @@ export async function sendNewMessagePush({ conversationId, senderId }) {
     logger.warn({ err: error }, "Push notification fan-out failed");
   }
 }
+
+export async function sendCallPush({ userId, callerName, sessionId, callType }) {
+  try {
+    const devices = await prisma.pushDevice.findMany({
+      where: { userId, enabled: true },
+      select: { id: true, token: true, provider: true },
+    });
+    const title = callType === "audio" ? "Incoming audio call" : "Incoming video call";
+    const body = (callerName || "Someone") + " is calling you";
+    await Promise.allSettled(devices.map(async device => {
+      if (device.provider === "fcm") {
+        const messaging = getFcmMessaging();
+        if (!messaging) return;
+        try {
+          await messaging.send({
+            token: device.token,
+            notification: { title, body },
+            data: { type: "incoming_call", sessionId, callType },
+            android: { priority: "high", notification: { channelId: "calls", sound: "default" } },
+          });
+        } catch (error) {
+          if (["messaging/registration-token-not-registered", "messaging/invalid-registration-token"].includes(error.code)) {
+            await prisma.pushDevice.updateMany({ where: { id: device.id }, data: { enabled: false } });
+          } else logger.warn({ code: error.code }, "Call FCM notification failed");
+        }
+      } else if (device.provider === "apns") {
+        const provider = getApnsProvider();
+        if (!provider) return;
+        const notification = new apn.Notification();
+        notification.topic = env.APNS_TOPIC;
+        notification.alert = { title, body };
+        notification.payload = { type: "incoming_call", sessionId, callType };
+        notification.sound = "default";
+        notification.priority = 10;
+        const result = await provider.send(notification, device.token);
+        for (const failure of result.failed || []) {
+          const reason = failure.response?.reason;
+          if (["BadDeviceToken", "Unregistered", "DeviceTokenNotForTopic"].includes(reason)) {
+            await prisma.pushDevice.updateMany({ where: { id: device.id }, data: { enabled: false } });
+          } else logger.warn({ reason }, "Call APNs notification failed");
+        }
+      }
+    }));
+  } catch (error) {
+    logger.warn({ err: error, userId, sessionId }, "Call notification delivery failed");
+  }
+}
