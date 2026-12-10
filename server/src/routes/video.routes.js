@@ -178,10 +178,14 @@ router.post("/calls/invite", asyncHandler(async (req, res) => {
       video: input.callType === "video",
       data: {
         created_by_id: req.user.id,
-        members: [{ user_id: req.user.id }, { user_id: input.calleeId }],
+        members: [
+          { user_id: req.user.id, role: "call_member" },
+          { user_id: input.calleeId, role: "call_member" },
+        ],
       },
     });
   } catch (error) {
+    console.error("GetStream call creation failed", error);
     await finishCall(session, "cancelled", req.user.id, io);
     throw new HttpError(502, "Could not start the GetStream call. Check the Stream credentials and call type configuration.", "STREAM_CALL_CREATE_FAILED");
   }
