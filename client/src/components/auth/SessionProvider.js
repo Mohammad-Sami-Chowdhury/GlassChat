@@ -32,12 +32,13 @@ export function SessionProvider({ children }) {
 
   useEffect(() => { refreshSession(); }, [refreshSession]);
 
+  const isPublicPath = PUBLIC_PATHS.some((path) => pathname === path || pathname.startsWith(path + "/"));
+
   useEffect(() => {
     if (loading) return;
-    const isPublic = PUBLIC_PATHS.some((path) => pathname === path || pathname.startsWith(path + "/"));
-    if (!session && !isPublic) router.replace("/login");
+    if (!session && !isPublicPath) router.replace("/login");
     if (session && (pathname === "/login" || pathname === "/signup")) router.replace("/");
-  }, [loading, pathname, router, session]);
+  }, [loading, pathname, router, session, isPublicPath]);
 
   const value = useMemo(() => ({
     session,
@@ -47,7 +48,8 @@ export function SessionProvider({ children }) {
     refreshSession,
   }), [session, loading, error, refreshSession]);
 
-  if (loading || (!session && !PUBLIC_PATHS.some((path) => pathname === path || pathname.startsWith(path + "/")))) {
+  // Public auth pages must remain visible while the optional session check runs.
+  if ((loading && !isPublicPath) || (!session && !isPublicPath)) {
     return <main className="session-loading" aria-live="polite"><span className="session-spinner" />Checking your GlassChat session…</main>;
   }
 
