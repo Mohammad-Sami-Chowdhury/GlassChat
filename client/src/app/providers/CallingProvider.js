@@ -33,7 +33,11 @@ function StreamCallControls({ call, callType, onHangup }) {
 
   return (
     <div className="stream-call-controls" aria-label="Call controls">
-      <button type="button" className={micMuted ? "is-muted" : ""} onClick={() => {\n        // A direct user gesture can also unlock remote audio playback on mobile browsers.\n        call.resumeAudio?.().catch(() => {});\n        microphone.toggle();\n      }} aria-label={micMuted ? "Unmute microphone" : "Mute microphone"} aria-pressed={micMuted}>
+      <button type="button" className={micMuted ? "is-muted" : ""} onClick={() => {
+        // A direct user gesture can also unlock remote audio playback on mobile browsers.
+        call.resumeAudio?.().catch(() => {});
+        microphone.toggle();
+      }} aria-label={micMuted ? "Unmute microphone" : "Mute microphone"} aria-pressed={micMuted}>
         <span className="control-icon"><CallGlyph name={micMuted ? "mic-off" : "mic"} /></span>
         <span className="control-label">{micMuted ? "Unmute" : "Mute"}</span>
       </button>
@@ -224,6 +228,9 @@ export function CallingProvider({ children }) {
     setIncomingCall(null);
     const streamCallType = incoming.streamCallType || (incoming.callType === "audio" ? "audio_call" : "default");
     try {
+      const streamCall = streamClient.call(streamCallType, incoming.streamCallId);
+      // The Accept tap is a user gesture: unlock remote audio on mobile browsers.
+      streamCall.resumeAudio?.().catch(() => {});
       // StreamCallMedia owns camera/microphone setup and joins exactly once.
       // Keeping media startup in one place avoids overlapping enable()/join()
       // calls during the incoming-call transition.
