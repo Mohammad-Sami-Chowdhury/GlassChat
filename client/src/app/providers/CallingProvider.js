@@ -65,6 +65,11 @@ export function CallingProvider({ children }) {
         status: "ringing",
         otherUser: callee,
       });
+      const latest = await apiRequest(API_BASE + "/calls/" + result.data.session.id);
+      if (["connecting", "active"].includes(latest.data?.session?.status)) {
+        setActiveCall(current => current?.sessionId === result.data.session.id
+          ? { ...current, status: latest.data.session.status, startedAt: latest.data.session.startedAt } : current);
+      }
     } catch (error) {
       setNotice(error.message || "Could not start the call.");
     }
@@ -86,6 +91,7 @@ export function CallingProvider({ children }) {
       zegoRef.current?.destroy?.();
       zegoRef.current = null;
       joiningRef.current = false;
+      setSdkReady(false);
       setActiveCall(null);
       endingRef.current = false;
     }
@@ -153,11 +159,14 @@ export function CallingProvider({ children }) {
     };
     const onEnded = payload => {
       setIncomingCall(current => current?.sessionId === payload.sessionId ? null : current);
-      setActiveCall(current => {
-        if (current?.sessionId !== payload.sessionId) return current;
+      if (activeCallRef.current?.sessionId === payload.sessionId) {
+        zegoRef.current?.destroy?.();
+        zegoRef.current = null;
+        joiningRef.current = false;
+        setSdkReady(false);
         setNotice(payload.status === "missed" ? "Missed call." : payload.status === "rejected" ? "Call declined." : "Call ended.");
-        return null;
-      });
+        setActiveCall(null);
+      }
     };
     socket.on("call:incoming", onIncoming);
     socket.on("call:accepted", onAccepted);
@@ -276,15 +285,43 @@ export function CallingProvider({ children }) {
   }, [incomingCall]);
 
   useEffect(() => {
-    const onVisibility = () => {
-      if (document.visibilityState === "visible" && activeCallRef.current?.sessionId) {
-        // Keep the call UI mounted across background/foreground transitions.
-        setActiveCall(current => current ? { ...current } : current);
-      }
+    const recover = async () => {
+      if (document.visibilityState !== "visible") return;
+      try {
+        if (!activeCallRef.current) {
+          const pending = await apiRequest(API_BASE + "/pending");
+          const call = pending.data?.call;
+          if (call && !activeCallRef.current) {
+            setIncomingCall({
+              sessionId: call.id, conversationId: call.conversationId,
+              caller: call.createdBy, callType: call.callType, createdAt: call.createdAt,
+            });
+          }
+        }
+        const current = activeCallRef.current;
+        if (current?.sessionId) {
+          const result = await apiRequest(API_BASE + "/calls/" + current.sessionId);
+          const latest = result.data?.session;
+          if (!latest || ["ended", "rejected", "cancelled", "missed"].includes(latest.status)) {
+            zegoRef.current?.destroy?.();
+            zegoRef.current = null;
+            setActiveCall(null);
+          } else {
+            setActiveCall(value => value?.sessionId === current.sessionId
+              ? { ...value, status: latest.status, startedAt: latest.startedAt || value.startedAt } : value);
+          }
+        }
+      } catch { /* Keep a live media session during transient network loss. */ }
     };
+    if (connected) recover();
+    const onVisibility = () => { if (document.visibilityState === "visible") recover(); };
+    socket?.on("connect", recover);
     document.addEventListener("visibilitychange", onVisibility);
-    return () => document.removeEventListener("visibilitychange", onVisibility);
-  }, []);
+    return () => {
+      socket?.off("connect", recover);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [connected, socket]);
 
   const value = useMemo(() => ({
     startCall, openCallHistory, activeCall, incomingCall, notice, setNotice,
