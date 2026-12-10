@@ -1,4 +1,6 @@
 import { createServer } from "node:http";
+import { createServer as createHttpsServer } from "node:https";
+import { readFileSync } from "node:fs";
 import app from "./app.js";
 import { env } from "./config/env.js";
 import { connectDatabase, disconnectDatabase, prisma } from "./config/prisma.js";
@@ -6,7 +8,16 @@ import { attachSocketServer } from "./socket/index.js";
 import logger from "./config/logger.js";
 import { retryPendingAttachmentCleanup } from "./services/attachment.service.js";
 
-const server = createServer(app);
+if (Boolean(env.HTTPS_KEY_PATH) !== Boolean(env.HTTPS_CERT_PATH)) {
+  throw new Error("Set both HTTPS_KEY_PATH and HTTPS_CERT_PATH, or leave both empty.");
+}
+
+const server = env.HTTPS_KEY_PATH
+  ? createHttpsServer({
+      key: readFileSync(env.HTTPS_KEY_PATH),
+      cert: readFileSync(env.HTTPS_CERT_PATH),
+    }, app)
+  : createServer(app);
 const io = attachSocketServer(server);
 app.set("io", io);
 
@@ -54,7 +65,7 @@ try {
   }, 60_000);
   attachmentCleanupTimer.unref();
   server.listen(env.PORT, "0.0.0.0", () => {
-    logger.info({ port: env.PORT, mode: env.NODE_ENV }, "GlassChat API ready");
+    logger.info({ port: env.PORT, mode: env.NODE_ENV, protocol: env.HTTPS_KEY_PATH ? "https" : "http" }, "GlassChat API ready");
   });
 } catch (error) {
   logger.fatal({ err: error }, "Startup failed");
