@@ -238,3 +238,20 @@ button:focus-visible, input:focus-visible { outline: 2px solid rgba(128, 170, 25
   .message-meta span { font-size: 8px; }
   .attachment-chip { max-width: 70vw; }
 }
+
+/* ZEGOCLOUD calling overlays */
+.call-backdrop{position:fixed;inset:0;z-index:100;display:grid;place-items:center;padding:20px;background:rgba(2,5,11,.78);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
+.call-dialog,.call-history-dialog{width:min(420px,100%);padding:30px;border:1px solid rgba(255,255,255,.14);border-radius:25px;background:rgba(17,24,38,.97);box-shadow:0 30px 100px rgba(0,0,0,.5);color:#f4f7ff;text-align:center}
+.call-avatar{width:82px;height:82px;display:grid;place-items:center;margin:5px auto 22px;border:1px solid rgba(150,185,255,.35);border-radius:28px;background:linear-gradient(145deg,#83aaf2,#496db8);font-size:30px;font-weight:700;box-shadow:0 12px 36px rgba(75,112,190,.28)}
+.call-eyebrow{color:#91a9d5;font-size:9px;font-weight:800;letter-spacing:.18em}
+.call-dialog h2{margin:10px 0 4px;font-size:24px}.call-dialog p{margin:0;color:#9aa9c0;font-size:12px}
+.call-dialog-actions{display:flex;gap:12px;margin-top:30px}.call-dialog-actions button{height:46px;flex:1;border:1px solid rgba(255,255,255,.12);border-radius:14px;font-size:12px;font-weight:700;cursor:pointer}
+.call-decline{background:rgba(239,87,105,.16);color:#ff9aa8}.call-accept{background:linear-gradient(135deg,#57c997,#238f72);color:white}
+.call-stage{position:fixed;inset:0;z-index:99;display:flex;flex-direction:column;padding:20px;background:rgba(4,8,16,.98);color:#f4f7ff}
+.call-stage-top{display:flex;align-items:center;justify-content:space-between;min-height:54px;padding:0 5px 14px}.call-stage-top div{display:flex;flex-direction:column;gap:5px}.call-stage-top strong{font-size:14px}.call-stage-top span{color:#92a2bc;font-size:11px}
+.call-close{width:36px;height:36px;border:1px solid rgba(255,255,255,.13);border-radius:12px;background:rgba(255,255,255,.06);color:#e9effb;font-size:24px;cursor:pointer}
+.call-sdk-container{flex:1;min-height:0;overflow:hidden;border:1px solid rgba(255,255,255,.1);border-radius:20px;background:#0b1220}
+.call-waiting{padding:14px;text-align:center;color:#aab8ce;font-size:12px}
+.call-history-dialog{text-align:left}.call-history-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:20px}.call-history-head h2{margin:5px 0 0;font-size:23px}.call-history-item{display:flex;align-items:center;gap:12px;padding:13px 0;border-top:1px solid rgba(255,255,255,.07)}.call-history-icon{width:34px;height:34px;display:grid;place-items:center;border-radius:11px;background:rgba(255,255,255,.07);font-size:17px}.call-history-icon.incoming{color:#67d6a9}.call-history-icon.outgoing{color:#8fb3ff}.call-history-item div{flex:1;display:flex;flex-direction:column;gap:4px}.call-history-item strong{font-size:12px}.call-history-item span,.call-history-item time{color:#8796ad;font-size:10px}.call-history-empty{padding:25px 0;color:#91a0b8;text-align:center;font-size:12px}
+.call-notice{position:fixed;z-index:120;left:50%;bottom:24px;transform:translateX(-50%);display:flex;align-items:center;gap:14px;max-width:calc(100vw - 28px);padding:12px 15px;border:1px solid rgba(255,255,255,.15);border-radius:14px;background:rgba(26,35,52,.97);color:#e4ebf8;font-size:11px;box-shadow:0 15px 45px rgba(0,0,0,.4)}.call-notice button{border:0;background:transparent;color:#aebbd0;font-size:18px;cursor:pointer}
+@media(max-width:760px){.call-stage{padding:max(10px,env(safe-area-inset-top)) 10px max(10px,env(safe-area-inset-bottom))}.call-sdk-container{border-radius:14px}.call-dialog{padding:25px}.call-history-dialog{padding:22px}}
