@@ -61,13 +61,16 @@ async function cleanupStaleParticipantLocks(userIds, io) {
       ? (call.calleeId === lock.userId ? "missed" : "cancelled")
       : "ended";
     const endedAt = call.endedAt || new Date();
-    await prisma.$transaction(async tx => {
-      await tx.callSession.updateMany({
-        where: { id: call.id, status: { in: ["ringing", "connecting", "active", "ended", "rejected", "cancelled", "missed"] } },
+    const transitioned = await prisma.$transaction(async tx => {
+      const result = await tx.callSession.updateMany({
+        where: { id: call.id, status: call.status },
         data: { status, endedAt, activeConversationKey: null },
       });
+      if (result.count !== 1) return false;
       await tx.callParticipantLock.deleteMany({ where: { callSessionId: call.id } });
+      return true;
     });
+    if (!transitioned) continue;
     await endStreamCall(call);
     clearRingingTimer(call.id);
     const payload = { sessionId: call.id, conversationId: call.conversationId, status, endedAt };
@@ -93,10 +96,14 @@ async function finishCall(session, status, userId, io) {
   clearRingingTimer(session.id);
   const endedAt = new Date();
   const updated = await prisma.$transaction(async tx => {
-    const call = await tx.callSession.update({
-      where: { id: session.id },
+    const transition = await tx.callSession.updateMany({
+      where: { id: session.id, status: session.status },
       data: { status, endedAt, activeConversationKey: null },
     });
+    if (transition.count !== 1) {
+      throw new HttpError(409, "This call has already changed state", "CALL_STATE_CONFLICT");
+    }
+    const call = await tx.callSession.findUnique({ where: { id: session.id } });
     await releaseCallLocks(tx, session.id);
     return call;
   });
@@ -214,13 +221,16 @@ router.get("/pending", asyncHandler(async (req, res) => {
   });
   for (const call of stale) {
     const endedAt = new Date();
-    await prisma.$transaction(async tx => {
-      await tx.callSession.updateMany({
+    const transitioned = await prisma.$transaction(async tx => {
+      const result = await tx.callSession.updateMany({
         where: { id: call.id, status: "ringing" },
         data: { status: "missed", endedAt, activeConversationKey: null },
       });
+      if (result.count !== 1) return false;
       await tx.callParticipantLock.deleteMany({ where: { callSessionId: call.id } });
+      return true;
     });
+    if (!transitioned) continue;
     await endStreamCall(call);
     req.app.get("io")?.to("user:" + call.createdById).emit("call:ended", {
       sessionId: call.id, conversationId: call.conversationId, status: "missed", endedAt,
@@ -249,11 +259,15 @@ router.post("/calls/:sessionId/accept", asyncHandler(async (req, res) => {
   const session = await getParticipantCall(req.params.sessionId, req.user.id);
   if (session.calleeId !== req.user.id) throw new HttpError(403, "Only the invited user can accept", "CALL_FORBIDDEN");
   if (session.status !== "ringing") throw new HttpError(409, "This call is no longer ringing", "CALL_NOT_RINGING");
-  clearRingingTimer(session.id);
-  const updated = await prisma.callSession.update({
-    where: { id: session.id },
+  const transition = await prisma.callSession.updateMany({
+    where: { id: session.id, status: "ringing", calleeId: req.user.id },
     data: { status: "connecting", acceptedAt: new Date() },
   });
+  if (transition.count !== 1) {
+    throw new HttpError(409, "This call is no longer ringing", "CALL_NOT_RINGING");
+  }
+  clearRingingTimer(session.id);
+  const updated = await prisma.callSession.findUnique({ where: { id: session.id } });
   req.app.get("io")?.to("user:" + session.createdById).emit("call:accepted", {
     sessionId: session.id, conversationId: session.conversationId, callType: session.callType,
     streamCallId: session.streamCallId, streamCallType: session.streamCallType,
@@ -315,10 +329,17 @@ router.post("/calls/:sessionId/started", asyncHandler(async (req, res) => {
   if (!["connecting", "active"].includes(session.status)) {
     throw new HttpError(409, "Call is not ready to connect", "CALL_NOT_READY");
   }
-  const updated = await prisma.callSession.update({
-    where: { id: session.id },
+  const transition = await prisma.callSession.updateMany({
+    where: { id: session.id, status: "connecting" },
     data: { status: "active", startedAt: session.startedAt || new Date() },
   });
+  const updated = await prisma.callSession.findUnique({ where: { id: session.id } });
+  if (!updated || !["connecting", "active"].includes(updated.status)) {
+    throw new HttpError(409, "This call has already ended", "CALL_NOT_ACTIVE");
+  }
+  if (transition.count === 0 && updated.status !== "active") {
+    throw new HttpError(409, "This call is not ready to connect", "CALL_NOT_READY");
+  }
   req.app.get("io")?.to("user:" + session.createdById).emit("call:connected", {
     sessionId: session.id, startedAt: updated.startedAt,
   });

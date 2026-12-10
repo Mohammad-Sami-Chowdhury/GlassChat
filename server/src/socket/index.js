@@ -335,13 +335,16 @@ export function attachSocketServer(server) {
                 ? (call.createdById === userId ? "cancelled" : "missed")
                 : "ended";
               const endedAt = new Date();
-              await prisma.$transaction(async tx => {
-                await tx.callSession.updateMany({
-                  where: { id: call.id, status: { in: ["ringing", "connecting", "active"] } },
+              const transitioned = await prisma.$transaction(async tx => {
+                const result = await tx.callSession.updateMany({
+                  where: { id: call.id, status: call.status },
                   data: { status, endedAt, activeConversationKey: null },
                 });
+                if (result.count !== 1) return false;
                 await tx.callParticipantLock.deleteMany({ where: { callSessionId: call.id } });
+                return true;
               });
+              if (!transitioned) continue;
               await endStreamCall(call);
               const payload = { sessionId: call.id, conversationId: call.conversationId, status, endedBy: userId, endedAt };
               io.to("user:" + call.createdById).emit("call:ended", payload);
