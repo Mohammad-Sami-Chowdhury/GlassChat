@@ -1,156 +1,220 @@
 import { Router } from "express";
 import { randomUUID } from "node:crypto";
-import jwt from "jsonwebtoken";
 import { z } from "zod";
 import { prisma } from "../config/prisma.js";
 import { env } from "../config/env.js";
 import { requireAuth } from "../middleware/require-auth.js";
+import { asyncHandler } from "../middleware/async-handler.js";
 import { HttpError } from "../utils/http-error.js";
+import { generateZegoToken04 } from "../services/zego-token.service.js";
 
 const router = Router();
 router.use(requireAuth);
 
-async function requireConversationMember(conversationId, userId) {
-  const membership = await prisma.conversationMember.findUnique({
-    where: { conversationId_userId: { conversationId, userId } },
-    select: { id: true },
-  });
-  if (!membership) throw new HttpError(404, "Conversation not found", "CONVERSATION_NOT_FOUND");
+async function getParticipantCall(sessionId, userId) {
+  const session = await prisma.callSession.findUnique({ where: { id: sessionId } });
+  if (!session) throw new HttpError(404, "Call not found", "CALL_NOT_FOUND");
+  if (session.createdById !== userId && session.calleeId !== userId) {
+    throw new HttpError(403, "You are not a participant in this call", "CALL_FORBIDDEN");
+  }
+  return session;
 }
 
-function createCallToken(userId, callId) {
-  return jwt.sign({
-    user_id: userId,
-    call_cids: ["default:" + callId],
-  }, env.STREAM_API_SECRET, {
-    algorithm: "HS256",
-    expiresIn: "15m",
-  });
+async function releaseCallLocks(tx, sessionId) {
+  await tx.callParticipantLock.deleteMany({ where: { callSessionId: sessionId } });
 }
 
-// Creates or joins the current active call for a conversation.
-// The mobile client still owns the actual Stream SDK media lifecycle.
-router.post("/token", async (req, res, next) => {
+async function finishCall(session, status, userId, io) {
+  const endedAt = new Date();
+  const updated = await prisma.$transaction(async tx => {
+    const call = await tx.callSession.update({
+      where: { id: session.id },
+      data: { status, endedAt, activeConversationKey: null },
+    });
+    await releaseCallLocks(tx, session.id);
+    return call;
+  });
+  io?.to("user:" + session.createdById).emit("call:ended", {
+    sessionId: session.id, conversationId: session.conversationId, status, endedBy: userId, endedAt,
+  });
+  if (session.calleeId) io?.to("user:" + session.calleeId).emit("call:ended", {
+    sessionId: session.id, conversationId: session.conversationId, status, endedBy: userId, endedAt,
+  });
+  return updated;
+}
+
+// Start a one-to-one call. A database lock makes busy-user and duplicate-call checks atomic.
+router.post("/calls/invite", asyncHandler(async (req, res) => {
+  if (!env.zegoEnabled) throw new HttpError(503, "ZEGOCLOUD is not configured", "ZEGO_NOT_CONFIGURED");
+  const input = z.object({
+    conversationId: z.string().min(1).max(100),
+    calleeId: z.string().min(1).max(100),
+    callType: z.enum(["audio", "video"]),
+  }).parse(req.body);
+  if (input.calleeId === req.user.id) throw new HttpError(400, "You cannot call yourself", "INVALID_CALLEE");
+
+  const conversation = await prisma.conversation.findUnique({
+    where: { id: input.conversationId },
+    include: { members: { select: { userId: true } } },
+  });
+  if (!conversation || conversation.isGroup || conversation.members.length !== 2) {
+    throw new HttpError(400, "Calling is available only in one-to-one conversations", "DIRECT_CALL_ONLY");
+  }
+  const memberIds = conversation.members.map(member => member.userId);
+  if (!memberIds.includes(req.user.id) || !memberIds.includes(input.calleeId)) {
+    throw new HttpError(403, "Both users must belong to this conversation", "CALL_FORBIDDEN");
+  }
+
+  const caller = await prisma.user.findUnique({
+    where: { id: req.user.id },
+    select: { id: true, name: true, image: true },
+  });
+  const roomId = "gc" + randomUUID().replaceAll("-", "");
+  let session;
   try {
-    if (!env.streamEnabled) throw new HttpError(503, "Stream Video is not configured", "VIDEO_NOT_CONFIGURED");
-    const { conversationId } = z.object({
-      conversationId: z.string().min(1).max(100),
-    }).parse(req.body);
-
-    await requireConversationMember(conversationId, req.user.id);
-    await prisma.callSession.updateMany({
-      where: {
-        conversationId,
-        status: "created",
-        createdAt: { lt: new Date(Date.now() - 2 * 60 * 1000) },
-      },
-      data: { status: "missed", endedAt: new Date(), activeConversationKey: null },
-    });
-    let session = await prisma.callSession.findFirst({
-      where: { conversationId, status: { in: ["created", "active"] } },
-      orderBy: { createdAt: "desc" },
-    });
-    let created = false;
-
-    if (!session) {
-      const members = await prisma.conversationMember.findMany({
-        where: { conversationId },
-        select: { userId: true },
+    session = await prisma.$transaction(async tx => {
+      const created = await tx.callSession.create({
+        data: {
+          conversationId: conversation.id,
+          createdById: req.user.id,
+          calleeId: input.calleeId,
+          callType: input.callType,
+          streamCallId: roomId,
+          activeConversationKey: conversation.id,
+          status: "ringing",
+        },
       });
-      try {
-        session = await prisma.callSession.create({
-          data: {
-            conversationId,
-            createdById: req.user.id,
-            streamCallId: "gc-" + randomUUID(),
-            activeConversationKey: conversationId,
-            status: "created",
-          },
-        });
-        created = true;
-      } catch (error) {
-        if (error?.code !== "P2002") throw error;
-        session = await prisma.callSession.findFirst({
-          where: { activeConversationKey: conversationId },
-          orderBy: { createdAt: "desc" },
-        });
-        if (!session) throw error;
-      }
-      if (created) {
-        const io = req.app.get("io");
-        for (const member of members) {
-          if (member.userId !== req.user.id) {
-            io?.to("user:" + member.userId).emit("call:incoming", {
-              callId: session.streamCallId,
-              sessionId: session.id,
-              conversationId,
-              streamCallId: session.streamCallId,
-              callerId: req.user.id,
-            });
-          }
-        }
-      }
+      await tx.callParticipantLock.createMany({
+        data: [req.user.id, input.calleeId].map(userId => ({ userId, callSessionId: created.id })),
+      });
+      return created;
+    }, { isolationLevel: "Serializable" });
+  } catch (error) {
+    if (error?.code === "P2002" || error?.code === "P2034") {
+      throw new HttpError(409, "You or this user is already in another call", "USER_BUSY");
     }
-
-    const token = createCallToken(req.user.id, session.streamCallId);
-    res.json({
-      success: true,
-      data: {
-        callId: session.streamCallId,
-        sessionId: session.id,
-        token,
-        apiKey: env.STREAM_API_KEY,
-        userId: req.user.id,
-        streamCallId: session.streamCallId,
-        status: session.status,
-        created,
-      },
-    });
-  } catch (error) {
-    next(error);
+    throw error;
   }
-});
 
-router.post("/calls/:callId/started", async (req, res, next) => {
-  try {
-    const session = await prisma.callSession.findUnique({ where: { id: req.params.callId } });
-    if (!session) throw new HttpError(404, "Call not found", "CALL_NOT_FOUND");
-    await requireConversationMember(session.conversationId, req.user.id);
-    if (session.status === "ended") throw new HttpError(409, "Call has already ended", "CALL_ALREADY_ENDED");
+  const io = req.app.get("io");
+  io?.to("user:" + input.calleeId).emit("call:incoming", {
+    sessionId: session.id,
+    conversationId: conversation.id,
+    caller,
+    callType: input.callType,
+    createdAt: session.createdAt,
+  });
+  res.status(201).json({ success: true, data: { session } });
+}));
 
-    const updated = await prisma.callSession.update({
-      where: { id: session.id },
-      data: { status: "active", startedAt: session.startedAt || new Date() },
-    });
-    req.app.get("io")?.to("conversation:" + session.conversationId).emit("call:started", {
-      callId: session.streamCallId, sessionId: session.id, conversationId: session.conversationId, startedAt: updated.startedAt,
-    });
-    res.json({ success: true, data: { call: updated } });
-  } catch (error) {
-    next(error);
+router.post("/calls/:sessionId/accept", asyncHandler(async (req, res) => {
+  const session = await getParticipantCall(req.params.sessionId, req.user.id);
+  if (session.calleeId !== req.user.id) throw new HttpError(403, "Only the invited user can accept", "CALL_FORBIDDEN");
+  if (session.status !== "ringing") throw new HttpError(409, "This call is no longer ringing", "CALL_NOT_RINGING");
+  const updated = await prisma.callSession.update({
+    where: { id: session.id },
+    data: { status: "connecting", acceptedAt: new Date() },
+  });
+  req.app.get("io")?.to("user:" + session.createdById).emit("call:accepted", {
+    sessionId: session.id, conversationId: session.conversationId, callType: session.callType,
+  });
+  res.json({ success: true, data: { session: updated } });
+}));
+
+router.post("/calls/:sessionId/reject", asyncHandler(async (req, res) => {
+  const session = await getParticipantCall(req.params.sessionId, req.user.id);
+  if (session.calleeId !== req.user.id) throw new HttpError(403, "Only the invited user can reject", "CALL_FORBIDDEN");
+  if (session.status !== "ringing") throw new HttpError(409, "This call is no longer ringing", "CALL_NOT_RINGING");
+  const updated = await finishCall(session, "rejected", req.user.id, req.app.get("io"));
+  res.json({ success: true, data: { session: updated } });
+}));
+
+router.post("/calls/:sessionId/cancel", asyncHandler(async (req, res) => {
+  const session = await getParticipantCall(req.params.sessionId, req.user.id);
+  if (session.createdById !== req.user.id) throw new HttpError(403, "Only the caller can cancel", "CALL_FORBIDDEN");
+  if (session.status !== "ringing") throw new HttpError(409, "This call can no longer be cancelled", "CALL_NOT_RINGING");
+  const updated = await finishCall(session, "cancelled", req.user.id, req.app.get("io"));
+  res.json({ success: true, data: { session: updated } });
+}));
+
+router.post("/calls/:sessionId/token", asyncHandler(async (req, res) => {
+  if (!env.zegoEnabled) throw new HttpError(503, "ZEGOCLOUD is not configured", "ZEGO_NOT_CONFIGURED");
+  const session = await getParticipantCall(req.params.sessionId, req.user.id);
+  if (!["connecting", "active"].includes(session.status)) {
+    throw new HttpError(409, "The call must be accepted before joining its room", "CALL_NOT_READY");
   }
-});
+  const token = generateZegoToken04(env.ZEGO_APP_ID, req.user.id, env.ZEGO_SERVER_SECRET, session.streamCallId, 3600);
+  res.json({
+    success: true,
+    data: {
+      appId: env.ZEGO_APP_ID,
+      token,
+      roomId: session.streamCallId,
+      userId: req.user.id,
+      userName: req.user.name || "GlassChat user",
+      callType: session.callType,
+      sessionId: session.id,
+    },
+  });
+}));
 
-router.post("/calls/:callId/end", async (req, res, next) => {
-  try {
-    const session = await prisma.callSession.findUnique({ where: { id: req.params.callId } });
-    if (!session) throw new HttpError(404, "Call not found", "CALL_NOT_FOUND");
-    await requireConversationMember(session.conversationId, req.user.id);
-    if (session.status === "ended") {
-      return res.json({ success: true, data: { ended: true, alreadyEnded: true } });
-    }
-
-    await prisma.callSession.update({
-      where: { id: session.id },
-      data: { status: "ended", endedAt: new Date(), activeConversationKey: null },
-    });
-    req.app.get("io")?.to("conversation:" + session.conversationId).emit("call:ended", {
-      callId: session.streamCallId, sessionId: session.id, conversationId: session.conversationId, endedBy: req.user.id,
-    });
-    res.json({ success: true, data: { ended: true, alreadyEnded: false } });
-  } catch (error) {
-    next(error);
+router.post("/calls/:sessionId/started", asyncHandler(async (req, res) => {
+  const session = await getParticipantCall(req.params.sessionId, req.user.id);
+  if (!["connecting", "active"].includes(session.status)) {
+    throw new HttpError(409, "Call is not ready to connect", "CALL_NOT_READY");
   }
-});
+  const updated = await prisma.callSession.update({
+    where: { id: session.id },
+    data: { status: "active", startedAt: session.startedAt || new Date() },
+  });
+  req.app.get("io")?.to("user:" + session.createdById).emit("call:connected", {
+    sessionId: session.id, startedAt: updated.startedAt,
+  });
+  req.app.get("io")?.to("user:" + session.calleeId).emit("call:connected", {
+    sessionId: session.id, startedAt: updated.startedAt,
+  });
+  res.json({ success: true, data: { session: updated } });
+}));
+
+router.post("/calls/:sessionId/end", asyncHandler(async (req, res) => {
+  const session = await getParticipantCall(req.params.sessionId, req.user.id);
+  if (["ended", "rejected", "cancelled", "missed"].includes(session.status)) {
+    return res.json({ success: true, data: { ended: true, alreadyEnded: true } });
+  }
+  const updated = await finishCall(session, "ended", req.user.id, req.app.get("io"));
+  res.json({ success: true, data: { ended: true, session: updated } });
+}));
+
+router.get("/history", asyncHandler(async (req, res) => {
+  const limit = z.coerce.number().int().min(1).max(100).default(30).parse(req.query.limit);
+  const calls = await prisma.callSession.findMany({
+    where: { OR: [{ createdById: req.user.id }, { calleeId: req.user.id }] },
+    include: {
+      createdBy: { select: { id: true, name: true, image: true } },
+      conversation: { select: { id: true, title: true, isGroup: true } },
+    },
+    orderBy: { createdAt: "desc" },
+    take: limit,
+  });
+  const otherIds = [...new Set(calls.map(call => call.createdById === req.user.id ? call.calleeId : call.createdById).filter(Boolean))];
+  const others = await prisma.user.findMany({
+    where: { id: { in: otherIds } },
+    select: { id: true, name: true, image: true },
+  });
+  const users = new Map(others.map(user => [user.id, user]));
+  res.json({
+    success: true,
+    data: {
+      calls: calls.map(call => ({
+        ...call,
+        otherUser: users.get(call.createdById === req.user.id ? call.calleeId : call.createdById) || null,
+        direction: call.createdById === req.user.id ? "outgoing" : "incoming",
+        durationSeconds: call.startedAt && call.endedAt
+          ? Math.max(0, Math.floor((call.endedAt.getTime() - call.startedAt.getTime()) / 1000))
+          : 0,
+      })),
+    },
+  });
+}));
 
 export default router;
