@@ -179,7 +179,8 @@ model CallSession {
   id             String   @id @default(cuid())
   conversationId String
   createdById    String
-  zegoRoomId     String   @unique
+  streamCallId   String   @unique
+  streamCallType String   @default("default")
   activeConversationKey String? @unique
   calleeId       String?
   callType       String   @default("video")
