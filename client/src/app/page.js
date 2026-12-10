@@ -168,6 +168,27 @@ export default function Home() {
     }
   }, [user?.id]);
 
+  const markConversationRead = useCallback(async (conversationId) => {
+    if (!conversationId || document.visibilityState !== "visible") return;
+    let hasMore = true;
+    while (hasMore) {
+      const result = await apiRequest("/conversations/" + encodeURIComponent(conversationId) + "/read?limit=5000", { method: "PUT" });
+      hasMore = Boolean(result.data?.hasMore);
+    }
+    setMessages(current => current.map(message => message.from === "them" ? { ...message, read: true, delivered: true } : message));
+    setChats(current => current.map(chat => chat.id === conversationId ? { ...chat, unread: 0 } : chat));
+  }, []);
+
+  useEffect(() => {
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible" && activeIdRef.current) {
+        markConversationRead(activeIdRef.current).catch(err => setNotice(err.message));
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => document.removeEventListener("visibilitychange", onVisibilityChange);
+  }, [markConversationRead]);
+
   useEffect(() => { if (user?.id) refreshConversations(false); }, [user?.id, refreshConversations]);
 
   useEffect(() => {
@@ -190,16 +211,12 @@ export default function Home() {
     });
     loadMessages(activeId).then(rows => {
       if (cancelled) return;
-      const unreadIds = (rows || []).filter(message => message.from === "them" && !message.read).map(message => message.id);
-      if (unreadIds.length) {
-        apiRequest("/conversations/" + encodeURIComponent(activeId) + "/read?limit=500", { method: "PUT" })
-          .then(() => setMessages(current => current.map(message => unreadIds.includes(message.id) ? { ...message, read: true } : message)))
-          .catch(err => setNotice(err.message));
+      if (document.visibilityState === "visible") {
+        markConversationRead(activeId).catch(err => setNotice(err.message));
       }
-      setChats(current => current.map(chat => chat.id === activeId ? { ...chat, unread: 0 } : chat));
     });
     return () => { cancelled = true; };
-  }, [activeId, socket, loadMessages]);
+  }, [activeId, socket, loadMessages, markConversationRead]);
 
   useEffect(() => {
     if (!socket) return;
@@ -221,13 +238,21 @@ export default function Home() {
         return current.map(chat => chat.id === message.conversationId ? {
           ...chat, latest: message, message: message.body || message.attachments?.[0]?.originalName || "Attachment",
           time: timeLabel(message.createdAt), updatedAt: message.createdAt,
-          unread: message.senderId !== user.id && currentId !== message.conversationId ? chat.unread + 1 : chat.unread,
+          unread: message.senderId !== user.id && (currentId !== message.conversationId || document.visibilityState !== "visible") ? chat.unread + 1 : chat.unread,
         } : chat).sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
       });
       if (!chatIdsRef.current.has(message.conversationId)) refreshConversations();
     };
-    const onUpdated = message => setMessages(current => current.map(item => item.id === message.id ? normalizeMessage(message, user.id) : item));
-    const onDeleted = payload => setMessages(current => current.filter(item => item.id !== payload.messageId));
+    const onUpdated = message => {
+      setMessages(current => current.map(item => item.id === message.id ? normalizeMessage(message, user.id) : item));
+      setChats(current => current.map(chat => chat.id === message.conversationId && chat.latest?.id === message.id
+        ? { ...chat, latest: message, message: message.body || message.attachments?.[0]?.originalName || "Attachment" }
+        : chat));
+    };
+    const onDeleted = payload => {
+      setMessages(current => current.filter(item => item.id !== payload.messageId));
+      refreshConversations();
+    };
     const onReceipt = payload => setMessages(current => current.map(item => item.id === payload.messageId ? {
       ...item, delivered: item.delivered || Boolean(payload.deliveredAt), read: item.read || Boolean(payload.readAt),
     } : item));
@@ -332,11 +357,13 @@ export default function Home() {
     if (!file || !activeId || attachmentBusy) return;
     if (file.size > 15 * 1024 * 1024) { setNotice("Maximum file size is 15 MB."); return; }
     setAttachmentBusy(true);
+    let messageId = null;
+    const conversationId = activeId;
     try {
-      const created = await apiRequest("/conversations/" + encodeURIComponent(activeId) + "/messages", {
+      const created = await apiRequest("/conversations/" + encodeURIComponent(conversationId) + "/messages", {
         method: "POST", body: JSON.stringify({ body: "📎 " + file.name.slice(0, 160), clientId: "file-" + (globalThis.crypto?.randomUUID?.() || Date.now()) }),
       });
-      const messageId = created.data.message.id;
+      messageId = created.data.message.id;
       const form = new FormData();
       form.append("file", file);
       const uploaded = await fetch(API_BASE + "/attachments/messages/" + encodeURIComponent(messageId) + "/attachments", {
@@ -346,7 +373,13 @@ export default function Home() {
       if (!uploaded.ok) throw new Error(data.message || data.error?.message || "Attachment upload failed.");
       await loadMessages(activeId);
       setNotice("File uploaded successfully.");
-    } catch (err) { setNotice(err.message); }
+    } catch (err) {
+      if (messageId) {
+        try { await apiRequest("/messages/" + encodeURIComponent(messageId), { method: "DELETE" }); }
+        catch (cleanupError) { setNotice(err.message + " The temporary message could not be removed: " + cleanupError.message); return; }
+      }
+      setNotice(err.message);
+    }
     finally { setAttachmentBusy(false); if (fileInputRef.current) fileInputRef.current.value = ""; }
   }
 
@@ -362,7 +395,11 @@ export default function Home() {
     if (!body) return;
     try {
       const result = await apiRequest("/messages/" + encodeURIComponent(messageId), { method: "PATCH", body: JSON.stringify({ body }) });
-      setMessages(current => current.map(item => item.id === messageId ? normalizeMessage(result.data.message, user.id) : item));
+      const updated = normalizeMessage(result.data.message, user.id);
+      setMessages(current => current.map(item => item.id === messageId ? updated : item));
+      setChats(current => current.map(chat => chat.id === activeId && chat.latest?.id === messageId
+        ? { ...chat, latest: result.data.message, message: updated.text || updated.attachments?.[0]?.originalName || "Attachment" }
+        : chat));
       setEditingMessage(null);
       setEditDraft("");
     } catch (err) { setNotice(err.message); }
@@ -373,6 +410,7 @@ export default function Home() {
     try {
       await apiRequest("/messages/" + encodeURIComponent(messageId), { method: "DELETE" });
       setMessages(current => current.filter(item => item.id !== messageId));
+      await refreshConversations();
     } catch (err) { setNotice(err.message); }
   }
 
