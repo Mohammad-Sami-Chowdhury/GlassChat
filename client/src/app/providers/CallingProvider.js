@@ -55,7 +55,7 @@ function StreamCallControls({ call, callType, onHangup }) {
   );
 }
 
-function StreamCallMedia({ call, callType, onJoined, onHangup, onError }) {
+function StreamCallMedia({ call, callType, onJoined, onHangup, onError, otherUser }) {
   const { useCallCallingState } = useCallStateHooks();
   const callingState = useCallCallingState();
   const joinedRef = useRef(false);
@@ -103,7 +103,22 @@ function StreamCallMedia({ call, callType, onJoined, onHangup, onError }) {
   return (
     <StreamTheme>
       <div className={"stream-call-media " + (callType === "audio" ? "is-audio" : "is-video")}>
-        <SpeakerLayout participantsBarPosition="bottom" />
+        {callType === "audio" && (
+          <div className="call-audio-hero">
+            <div className="call-audio-avatar">
+              {otherUser?.image
+                ? <img src={otherUser.image} alt="" />
+                : (otherUser?.name || "G").slice(0, 1).toUpperCase()}
+            </div>
+            <strong>{otherUser?.name || "GlassChat user"}</strong>
+            <span>{callingState === CallingState.JOINED ? "You're connected" :
+              callingState === CallingState.RECONNECTING ? "Reconnecting…" : "Connecting securely…"}</span>
+            <div className="call-audio-wave" aria-hidden="true"><i /><i /><i /><i /><i /><i /><i /></div>
+          </div>
+        )}
+        <div className="call-participant-stage">
+          <SpeakerLayout participantsBarPosition="bottom" />
+        </div>
       </div>
       <div className="stream-call-state">
         {callingState === CallingState.JOINED ? "Connected" :
@@ -478,6 +493,7 @@ export function CallingProvider({ children }) {
                 onJoined={onCallJoined}
                 onHangup={() => endCall("ended")}
                 onError={onCallError}
+                otherUser={activeCall.otherUser}
               />
             </StreamCall>
           </div>
