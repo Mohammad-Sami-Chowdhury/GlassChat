@@ -274,12 +274,20 @@ r.post("/conversations/:id/leave", asyncHandler(async (req, res) => {
     where: { id: req.params.id },
     include: { members: { select: { userId: true } } },
   });
+  const io = req.app.get("io");
   if (conversation.isGroup && conversation.members.length <= 2) {
     await prisma.conversation.delete({ where: { id: req.params.id } });
+    for (const member of conversation.members) {
+      io?.in("user:" + member.userId).socketsLeave("conversation:" + req.params.id);
+    }
     return res.json({ success: true, data: { left: true, conversationDeleted: true } });
   }
   await prisma.conversationMember.delete({
     where: { conversationId_userId: { conversationId: req.params.id, userId: req.user.id } },
+  });
+  io?.in("user:" + req.user.id).socketsLeave("conversation:" + req.params.id);
+  io?.to("conversation:" + req.params.id).emit("typing:update", {
+    conversationId: req.params.id, userId: req.user.id, isTyping: false,
   });
   res.json({ success: true, data: { left: true } });
 }));
