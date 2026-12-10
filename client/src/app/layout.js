@@ -2,6 +2,7 @@ import localFont from "next/font/local";
 import "./globals.css";
 import { SessionProvider } from "@/components/auth/SessionProvider";
 import { SocketProvider } from "@/app/providers/SocketProvider";
+import { CallingProvider } from "@/app/providers/CallingProvider";
 
 const geistSans = localFont({
   src: "./fonts/GeistVF.woff",
@@ -27,7 +28,7 @@ export default function RootLayout({ children }) {
   return (
     <html lang="en" data-lg-theme="dark" data-lg-mode="clear">
       <body className={geistSans.variable + " " + geistMono.variable}>
-        <SessionProvider><SocketProvider>{children}</SocketProvider></SessionProvider>
+        <SessionProvider><SocketProvider><CallingProvider>{children}</CallingProvider></SocketProvider></SessionProvider>
       </body>
     </html>
   );
