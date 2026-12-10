@@ -273,6 +273,10 @@ export function CallingProvider({ children }) {
       setActiveCall(current => current?.sessionId === payload.sessionId
         ? { ...current, status: "connecting", streamCallId: payload.streamCallId, streamCallType: payload.streamCallType } : current);
     };
+    const onConnected = payload => {
+      setActiveCall(current => current?.sessionId === payload.sessionId
+        ? { ...current, status: "active", startedAt: payload.startedAt } : current);
+    };
     const onEnded = payload => {
       setIncomingCall(current => current?.sessionId === payload.sessionId ? null : current);
       if (activeCallRef.current?.sessionId === payload.sessionId) {
@@ -282,10 +286,12 @@ export function CallingProvider({ children }) {
     };
     socket.on("call:incoming", onIncoming);
     socket.on("call:accepted", onAccepted);
+    socket.on("call:connected", onConnected);
     socket.on("call:ended", onEnded);
     return () => {
       socket.off("call:incoming", onIncoming);
       socket.off("call:accepted", onAccepted);
+      socket.off("call:connected", onConnected);
       socket.off("call:ended", onEnded);
     };
   }, [socket]);
@@ -373,9 +379,15 @@ export function CallingProvider({ children }) {
     startCall, openCallHistory, activeCall, incomingCall, notice, setNotice,
   }), [startCall, openCallHistory, activeCall, incomingCall, notice]);
 
-  const streamCall = activeCall?.streamCallId && streamClient
+  const streamCall = useMemo(() => activeCall?.streamCallId && streamClient
     ? streamClient.call(activeCall.streamCallType || (activeCall.callType === "audio" ? "audio_call" : "default"), activeCall.streamCallId)
-    : null;
+    : null, [activeCall?.streamCallId, activeCall?.streamCallType, activeCall?.callType, streamClient]);
+  const onCallJoined = useCallback(() => {
+    if (activeCall?.sessionId) handleJoined(activeCall.sessionId);
+  }, [activeCall?.sessionId, handleJoined]);
+  const onCallError = useCallback(error => {
+    if (activeCall?.sessionId) handleMediaError(activeCall.sessionId, error);
+  }, [activeCall?.sessionId, handleMediaError]);
 
   return (
     <CallingContext.Provider value={value}>
@@ -406,9 +418,9 @@ export function CallingProvider({ children }) {
               <StreamCallMedia
                 call={streamCall}
                 callType={activeCall.callType}
-                onJoined={() => handleJoined(activeCall.sessionId)}
+                onJoined={onCallJoined}
                 onHangup={() => endCall("ended")}
-                onError={error => handleMediaError(activeCall.sessionId, error)}
+                onError={onCallError}
               />
             </StreamCall>
           </div>
