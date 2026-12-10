@@ -9,6 +9,35 @@ import { HttpError } from "../utils/http-error.js";
 import { generateZegoToken04 } from "../services/zego-token.service.js";
 import { sendCallPush } from "../services/push.service.js";
 
+const ringingTimers = new Map();
+function clearRingingTimer(sessionId) {
+  const timer = ringingTimers.get(sessionId);
+  if (timer) clearTimeout(timer);
+  ringingTimers.delete(sessionId);
+}
+function scheduleRingingTimeout(session, io) {
+  clearRingingTimer(session.id);
+  const timer = setTimeout(async () => {
+    ringingTimers.delete(session.id);
+    try {
+      const endedAt = new Date();
+      const updated = await prisma.callSession.updateMany({
+        where: { id: session.id, status: "ringing" },
+        data: { status: "missed", endedAt, activeConversationKey: null },
+      });
+      if (!updated.count) return;
+      await prisma.callParticipantLock.deleteMany({ where: { callSessionId: session.id } });
+      const payload = { sessionId: session.id, conversationId: session.conversationId, status: "missed", endedAt };
+      io?.to("user:" + session.createdById).emit("call:ended", payload);
+      if (session.calleeId) io?.to("user:" + session.calleeId).emit("call:ended", payload);
+    } catch (error) {
+      console.error("Call ring timeout cleanup failed", error);
+    }
+  }, 60000);
+  timer.unref?.();
+  ringingTimers.set(session.id, timer);
+}
+
 const router = Router();
 router.use(requireAuth);
 
@@ -26,6 +55,7 @@ async function releaseCallLocks(tx, sessionId) {
 }
 
 async function finishCall(session, status, userId, io) {
+  clearRingingTimer(session.id);
   const endedAt = new Date();
   const updated = await prisma.$transaction(async tx => {
     const call = await tx.callSession.update({
@@ -80,7 +110,7 @@ router.post("/calls/invite", asyncHandler(async (req, res) => {
           createdById: req.user.id,
           calleeId: input.calleeId,
           callType: input.callType,
-          streamCallId: roomId,
+          zegoRoomId: roomId,
           activeConversationKey: conversation.id,
           status: "ringing",
         },
@@ -105,14 +135,51 @@ router.post("/calls/invite", asyncHandler(async (req, res) => {
     callType: input.callType,
     createdAt: session.createdAt,
   });
+  scheduleRingingTimeout(session, io);
   void sendCallPush({ userId: input.calleeId, callerName: caller?.name, sessionId: session.id, callType: input.callType });
   res.status(201).json({ success: true, data: { session } });
+}));
+
+
+// Recover incoming invitations after a temporary app background/disconnect.
+router.get("/pending", asyncHandler(async (req, res) => {
+  const cutoff = new Date(Date.now() - 60000);
+  const stale = await prisma.callSession.findMany({
+    where: { calleeId: req.user.id, status: "ringing", createdAt: { lt: cutoff } },
+    select: { id: true, createdById: true, conversationId: true },
+  });
+  for (const call of stale) {
+    await prisma.$transaction(async tx => {
+      await tx.callSession.updateMany({
+        where: { id: call.id, status: "ringing" },
+        data: { status: "missed", endedAt: new Date(), activeConversationKey: null },
+      });
+      await tx.callParticipantLock.deleteMany({ where: { callSessionId: call.id } });
+    });
+  }
+  const pending = await prisma.callSession.findMany({
+    where: { calleeId: req.user.id, status: "ringing", createdAt: { gte: cutoff } },
+    include: { createdBy: { select: { id: true, name: true, image: true } } },
+    orderBy: { createdAt: "desc" },
+    take: 1,
+  });
+  res.json({ success: true, data: { call: pending[0] || null } });
+}));
+
+router.get("/calls/:sessionId", asyncHandler(async (req, res) => {
+  const session = await getParticipantCall(req.params.sessionId, req.user.id);
+  res.json({ success: true, data: { session: {
+    id: session.id, status: session.status, callType: session.callType,
+    conversationId: session.conversationId, startedAt: session.startedAt,
+    endedAt: session.endedAt, createdById: session.createdById, calleeId: session.calleeId,
+  } } });
 }));
 
 router.post("/calls/:sessionId/accept", asyncHandler(async (req, res) => {
   const session = await getParticipantCall(req.params.sessionId, req.user.id);
   if (session.calleeId !== req.user.id) throw new HttpError(403, "Only the invited user can accept", "CALL_FORBIDDEN");
   if (session.status !== "ringing") throw new HttpError(409, "This call is no longer ringing", "CALL_NOT_RINGING");
+  clearRingingTimer(session.id);
   const updated = await prisma.callSession.update({
     where: { id: session.id },
     data: { status: "connecting", acceptedAt: new Date() },
@@ -145,7 +212,7 @@ router.post("/calls/:sessionId/token", asyncHandler(async (req, res) => {
   if (!["connecting", "active"].includes(session.status)) {
     throw new HttpError(409, "The call must be accepted before joining its room", "CALL_NOT_READY");
   }
-  const token = generateZegoToken04(env.ZEGO_APP_ID, req.user.id, env.ZEGO_SERVER_SECRET, session.streamCallId, 3600);
+  const token = generateZegoToken04(env.ZEGO_APP_ID, req.user.id, env.ZEGO_SERVER_SECRET, session.zegoRoomId, 3600);
   res.json({
     success: true,
     data: {
