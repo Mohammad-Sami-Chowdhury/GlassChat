@@ -41,6 +41,39 @@ function scheduleRingingTimeout(session, io) {
 const router = Router();
 router.use(requireAuth);
 
+async function cleanupStaleParticipantLocks(userIds, io) {
+  const locks = await prisma.callParticipantLock.findMany({
+    where: { userId: { in: userIds } },
+    include: { callSession: true },
+  });
+  const now = Date.now();
+  for (const lock of locks) {
+    const call = lock.callSession;
+    if (!call) continue;
+    const age = now - call.createdAt.getTime();
+    const terminal = ["ended", "rejected", "cancelled", "missed"].includes(call.status);
+    const expiredRinging = call.status === "ringing" && age > 60000;
+    const expiredConnecting = call.status === "connecting" && now - (call.acceptedAt?.getTime() || call.createdAt.getTime()) > 120000;
+    const expiredActive = call.status === "active" && now - (call.startedAt?.getTime() || call.createdAt.getTime()) > 6 * 60 * 60 * 1000;
+    if (!terminal && !expiredRinging && !expiredConnecting && !expiredActive) continue;
+    const status = terminal ? call.status : expiredRinging
+      ? (call.calleeId === lock.userId ? "missed" : "cancelled")
+      : "ended";
+    const endedAt = call.endedAt || new Date();
+    await prisma.$transaction(async tx => {
+      await tx.callSession.updateMany({
+        where: { id: call.id, status: { in: ["ringing", "connecting", "active", "ended", "rejected", "cancelled", "missed"] } },
+        data: { status, endedAt, activeConversationKey: null },
+      });
+      await tx.callParticipantLock.deleteMany({ where: { callSessionId: call.id } });
+    });
+    clearRingingTimer(call.id);
+    const payload = { sessionId: call.id, conversationId: call.conversationId, status, endedAt };
+    io?.to("user:" + call.createdById).emit("call:ended", payload);
+    if (call.calleeId) io?.to("user:" + call.calleeId).emit("call:ended", payload);
+  }
+}
+
 async function getParticipantCall(sessionId, userId) {
   const session = await prisma.callSession.findUnique({ where: { id: sessionId } });
   if (!session) throw new HttpError(404, "Call not found", "CALL_NOT_FOUND");
@@ -96,6 +129,8 @@ router.post("/calls/invite", asyncHandler(async (req, res) => {
     throw new HttpError(403, "Both users must belong to this conversation", "CALL_FORBIDDEN");
   }
 
+  const io = req.app.get("io");
+  await cleanupStaleParticipantLocks([req.user.id, input.calleeId], io);
   const caller = await prisma.user.findUnique({
     where: { id: req.user.id },
     select: { id: true, name: true, image: true },
@@ -127,7 +162,6 @@ router.post("/calls/invite", asyncHandler(async (req, res) => {
     throw error;
   }
 
-  const io = req.app.get("io");
   io?.to("user:" + input.calleeId).emit("call:incoming", {
     sessionId: session.id,
     conversationId: conversation.id,
