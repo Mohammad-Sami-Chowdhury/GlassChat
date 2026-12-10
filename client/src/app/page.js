@@ -113,6 +113,7 @@ export default function Home() {
   const fileInputRef = useRef(null);
   const typingTimerRef = useRef(null);
   const typingActiveRef = useRef(false);
+  const typingConversationRef = useRef(null);
   const activeIdRef = useRef(activeId);
   const messageRequestRef = useRef(0);
   const chatIdsRef = useRef(new Set());
@@ -282,7 +283,7 @@ export default function Home() {
 
   useEffect(() => () => {
     clearTimeout(typingTimerRef.current);
-    if (typingActiveRef.current && activeIdRef.current) socket?.emit("typing:stop", { conversationId: activeIdRef.current });
+    if (typingActiveRef.current && typingConversationRef.current) socket?.emit("typing:stop", { conversationId: typingConversationRef.current });
   }, [socket]);
 
   useEffect(() => {
@@ -305,14 +306,22 @@ export default function Home() {
   function handleDraftChange(value) {
     setDraft(value);
     if (!socket || !activeId) return;
+    if (typingConversationRef.current && typingConversationRef.current !== activeId) {
+      socket.emit("typing:stop", { conversationId: typingConversationRef.current });
+      typingActiveRef.current = false;
+      typingConversationRef.current = null;
+    }
     if (!typingActiveRef.current) {
       typingActiveRef.current = true;
+      typingConversationRef.current = activeId;
       socket.emit("typing:start", { conversationId: activeId });
     }
     clearTimeout(typingTimerRef.current);
+    const conversationId = activeId;
     typingTimerRef.current = setTimeout(() => {
       typingActiveRef.current = false;
-      socket.emit("typing:stop", { conversationId: activeId });
+      typingConversationRef.current = null;
+      socket.emit("typing:stop", { conversationId });
     }, 1200);
   }
 
@@ -331,6 +340,7 @@ export default function Home() {
       setDraft("");
       clearTimeout(typingTimerRef.current);
       typingActiveRef.current = false;
+      typingConversationRef.current = null;
       socket?.emit("typing:stop", { conversationId: activeId });
       setChats(current => current.map(chat => chat.id === activeId ? { ...chat, message: body, time: timeLabel(message.createdAt), latest: message } : chat));
       requestAnimationFrame(() => { if (messageStageRef.current) messageStageRef.current.scrollTop = messageStageRef.current.scrollHeight; });
