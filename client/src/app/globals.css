@@ -247,7 +247,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid rgba(128, 170, 25
 }
 .call-dialog,.call-history-dialog{
   width:min(390px,100%);padding:34px 28px 28px;border:1px solid rgba(255,255,255,.105);
-  border-radius:30px;background:linear-gradient(160deg,rgba(29,35,39,.98),rgba(12,16,18,.99));
+  border-radius:30px;background:rgba(17,23,19,.985);
   box-shadow:0 32px 100px rgba(0,0,0,.58),inset 0 1px rgba(255,255,255,.045);
   color:#f4f7f5;text-align:center
 }
@@ -255,7 +255,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid rgba(128, 170, 25
 .call-avatar{
   width:112px;height:112px;display:grid;place-items:center;overflow:hidden;margin:25px auto 21px;
   border:1px solid rgba(255,255,255,.14);border-radius:50%;
-  background:linear-gradient(145deg,#394640,#1d2924);color:#d9e8df;font-size:38px;font-weight:650;
+  background:#29372f;color:#d9e8df;font-size:38px;font-weight:650;
   box-shadow:0 0 0 9px rgba(255,255,255,.025),0 16px 42px rgba(0,0,0,.34)
 }
 .call-avatar img,.call-stage-avatar img,.call-waiting-avatar img{width:100%;height:100%;object-fit:cover}
@@ -274,15 +274,17 @@ button:focus-visible, input:focus-visible { outline: 2px solid rgba(128, 170, 25
 }
 .call-action-icon{
   width:60px;height:60px;display:grid;place-items:center;border-radius:50%;
-  font-size:26px;font-weight:500;box-shadow:0 9px 24px rgba(0,0,0,.22)
+  box-shadow:0 9px 24px rgba(0,0,0,.22)
 }
+.call-action-icon svg{width:25px;height:25px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.call-action-decline-icon svg{transform:rotate(135deg)}
 .call-decline .call-action-icon{background:#d94d58;color:#fff}
 .call-accept .call-action-icon{background:#16a56e;color:#fff}
 .call-dialog-actions button:disabled{opacity:.45;cursor:not-allowed}
 .call-stage{
   position:fixed;inset:0;z-index:99;display:flex;flex-direction:column;gap:14px;
   padding:max(22px,env(safe-area-inset-top)) max(22px,env(safe-area-inset-right)) max(18px,env(safe-area-inset-bottom)) max(22px,env(safe-area-inset-left));
-  background:radial-gradient(ellipse at 50% 42%,rgba(35,48,41,.48),transparent 48%),#090d0b;color:#f3f7f4
+  background:#090d0b;color:#f3f7f4
 }
 .call-stage-top{display:flex;align-items:center;justify-content:space-between;min-height:54px;gap:14px}
 .call-stage-person{display:flex;align-items:center;gap:12px;min-width:0}
@@ -349,8 +351,9 @@ button:focus-visible, input:focus-visible { outline: 2px solid rgba(128, 170, 25
 }
 .stream-call-controls .control-icon{
   width:54px;height:54px;display:grid;place-items:center;border:1px solid rgba(255,255,255,.1);
-  border-radius:50%;background:rgba(255,255,255,.075);color:#eef4f0;font-size:21px
+  border-radius:50%;background:rgba(255,255,255,.075);color:#eef4f0
 }
+.stream-call-controls .control-icon svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .stream-call-controls .control-label{line-height:1.2}
 .stream-call-controls button.is-muted .control-icon{background:rgba(220,173,83,.17);border-color:rgba(220,173,83,.2);color:#e7c98f}
 .stream-call-controls .stream-call-hangup .control-icon{background:#d94d58;border-color:#d94d58;color:#fff;font-size:23px}
