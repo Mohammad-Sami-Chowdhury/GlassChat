@@ -11,6 +11,15 @@ import { deleteMessageAndAttachments } from "../services/attachment.service.js";
 const messageInclude = { sender: { select: { id: true, name: true, image: true, username: true } }, receipts: { select: { userId: true, deliveredAt: true, readAt: true } }, attachments: { select: { id: true, originalName: true, mimeType: true, sizeBytes: true, scanStatus: true, createdAt: true } } };
 const messageWindows = new Map();
 const userSockets = new Map();
+const typingTimers = new Map();
+
+function stopTyping(io, socketId, conversationId, userId) {
+  const key = socketId + ":" + conversationId;
+  const entry = typingTimers.get(key);
+  if (entry) clearTimeout(entry.timer);
+  typingTimers.delete(key);
+  io.to("conversation:" + conversationId).emit("typing:update", { conversationId, userId, isTyping: false });
+}
 
 async function broadcastPresence(io, userId, online) {
   try {
@@ -88,7 +97,12 @@ export function attachSocketServer(server) {
           select: { id: true },
         });
         if (!member) return ack({ ok: false, code: "FORBIDDEN" });
-        socket.to("conversation:" + conversationId).emit("typing:update", { conversationId, userId, isTyping: true });
+        const key = socket.id + ":" + conversationId;
+        const previous = typingTimers.get(key);
+        if (previous) clearTimeout(previous.timer);
+        else socket.to("conversation:" + conversationId).emit("typing:update", { conversationId, userId, isTyping: true });
+        const timer = setTimeout(() => stopTyping(io, socket.id, conversationId, userId), 5000);
+        typingTimers.set(key, { timer, conversationId, userId });
         ack({ ok: true });
       } catch {
         ack({ ok: false, code: "TYPING_FAILED" });
@@ -104,7 +118,7 @@ export function attachSocketServer(server) {
           select: { id: true },
         });
         if (!member) return ack({ ok: false, code: "FORBIDDEN" });
-        socket.to("conversation:" + conversationId).emit("typing:update", { conversationId, userId, isTyping: false });
+        stopTyping(io, socket.id, conversationId, userId);
         ack({ ok: true });
       } catch {
         ack({ ok: false, code: "TYPING_FAILED" });
@@ -290,6 +304,9 @@ export function attachSocketServer(server) {
     });
 
     socket.on("disconnect", reason => {
+      for (const [key, entry] of typingTimers) {
+        if (key.startsWith(socket.id + ":")) stopTyping(io, socket.id, entry.conversationId, entry.userId);
+      }
       const activeSockets = userSockets.get(userId);
       activeSockets?.delete(socket.id);
       if (activeSockets?.size === 0) {
