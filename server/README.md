@@ -52,3 +52,23 @@ This branch does not yet claim full production readiness.
 - Rate limiting, abuse controls, account deletion, automated integration tests, deployment workflows, monitoring, backups, and load/security testing are still required.
 
 Existing message bodies are plaintext at rest and server-readable. Do not describe this version as end-to-end encrypted.
+
+## ZEGOCLOUD calling setup
+
+GlassChat uses the ZEGOCLOUD Web UIKit for one-to-one audio/video media and the authenticated Socket.IO connection for call invitations and lifecycle events.
+
+Configure these backend environment variables (never expose the ServerSecret to the client):
+
+```env
+ZEGO_APP_ID=your_numeric_app_id
+ZEGO_SERVER_SECRET=your_32_byte_server_secret
+```
+
+Apply the database migration and regenerate Prisma after pulling:
+
+```bash
+npx prisma migrate deploy
+npx prisma generate
+```
+
+The browser loads the ZEGOCLOUD UIKit from its official package CDN. Camera and microphone access requires a secure context (HTTPS, or localhost during development) and user permission. The web client is intended for supported desktop and mobile browsers; it is not a native Android/iOS SDK integration. Incoming push alerts are sent to devices already registered through the configured FCM/APNs providers.
