@@ -24,17 +24,20 @@ function StreamCallControls({ callType, onHangup }) {
   const callingState = useCallCallingState();
 
   return (
-    <div className="stream-call-controls">
-      <button type="button" onClick={() => microphone.toggle()} aria-label={micMuted ? "Unmute microphone" : "Mute microphone"}>
-        {micMuted ? "Unmute" : "Mute"}
+    <div className="stream-call-controls" aria-label="Call controls">
+      <button type="button" className={micMuted ? "is-muted" : ""} onClick={() => microphone.toggle()} aria-label={micMuted ? "Unmute microphone" : "Mute microphone"} aria-pressed={micMuted}>
+        <span className="control-icon" aria-hidden="true">{micMuted ? "◌" : "♩"}</span>
+        <span className="control-label">{micMuted ? "Unmute" : "Mute"}</span>
       </button>
       {callType === "video" && (
-        <button type="button" onClick={() => camera.toggle()} aria-label={cameraMuted ? "Turn camera on" : "Turn camera off"}>
-          {cameraMuted ? "Camera on" : "Camera off"}
+        <button type="button" className={cameraMuted ? "is-muted" : ""} onClick={() => camera.toggle()} aria-label={cameraMuted ? "Turn camera on" : "Turn camera off"} aria-pressed={cameraMuted}>
+          <span className="control-icon" aria-hidden="true">{cameraMuted ? "▧" : "▣"}</span>
+          <span className="control-label">{cameraMuted ? "Camera on" : "Camera off"}</span>
         </button>
       )}
-      <button type="button" className="stream-call-hangup" onClick={onHangup} disabled={callingState === CallingState.LEFT}>
-        End call
+      <button type="button" className="stream-call-hangup" onClick={onHangup} disabled={callingState === CallingState.LEFT} aria-label="End call">
+        <span className="control-icon" aria-hidden="true">⌕</span>
+        <span className="control-label">End</span>
       </button>
     </div>
   );
@@ -70,7 +73,7 @@ function StreamCallMedia({ call, callType, onJoined, onHangup, onError }) {
 
   return (
     <StreamTheme>
-      <div className="stream-call-media">
+      <div className={"stream-call-media " + (callType === "audio" ? "is-audio" : "is-video")}>
         <SpeakerLayout participantsBarPosition="bottom" />
       </div>
       <div className="stream-call-state">
@@ -401,25 +404,41 @@ export function CallingProvider({ children }) {
   return (
     <CallingContext.Provider value={value}>
       {streamClient ? <StreamVideo client={streamClient}>{children}</StreamVideo> : children}
-      {incomingCall && <div className="call-backdrop" role="dialog" aria-modal="true" aria-label="Incoming call">
+      {incomingCall && <div className="call-backdrop call-incoming-backdrop" role="dialog" aria-modal="true" aria-label="Incoming call">
         <div className="call-dialog">
-          <div className="call-avatar">{(incomingCall.caller?.name || "GC").slice(0, 1).toUpperCase()}</div>
-          <span className="call-eyebrow">INCOMING {incomingCall.callType === "audio" ? "AUDIO" : "VIDEO"} CALL</span>
+          <span className="call-eyebrow">GLASSCHAT · INCOMING CALL</span>
+          <div className="call-avatar">
+            {incomingCall.caller?.image
+              ? <img src={incomingCall.caller.image} alt="" />
+              : (incomingCall.caller?.name || "GC").slice(0, 1).toUpperCase()}
+          </div>
           <h2>{incomingCall.caller?.name || "GlassChat user"}</h2>
-          <p>is calling you</p>
+          <p className="call-dialog-subtitle">is calling you</p>
+          <div className="call-type-pill"><span aria-hidden="true">{incomingCall.callType === "audio" ? "◖" : "▣"}</span>{incomingCall.callType === "audio" ? "Voice call" : "Video call"}</div>
           <div className="call-dialog-actions">
-            <button className="call-decline" onClick={rejectCall}>Decline</button>
-            <button className="call-accept" onClick={acceptCall} disabled={!streamClient}>Accept</button>
+            <button className="call-decline" onClick={rejectCall} aria-label="Decline call">
+              <span className="call-action-icon" aria-hidden="true">×</span><span>Decline</span>
+            </button>
+            <button className="call-accept" onClick={acceptCall} disabled={!streamClient} aria-label="Accept call">
+              <span className="call-action-icon" aria-hidden="true">⌕</span><span>Accept</span>
+            </button>
           </div>
         </div>
       </div>}
-      {activeCall && <div className="call-stage" role="dialog" aria-modal="true" aria-label="Active call">
+      {activeCall && <div className={"call-stage " + (activeCall.callType === "video" ? "is-video-call" : "is-audio-call")} role="dialog" aria-modal="true" aria-label="Active call">
         <div className="call-stage-top">
-          <div>
-            <strong>{activeCall.otherUser?.name || "GlassChat call"}</strong>
-            <span>{activeCall.status === "ringing" ? "Calling…" : activeCall.status === "active" ? "Connected · " + Math.floor(elapsed / 60).toString().padStart(2, "0") + ":" + (elapsed % 60).toString().padStart(2, "0") : "Connecting…"}</span>
+          <div className="call-stage-person">
+            <div className="call-stage-avatar">
+              {activeCall.otherUser?.image
+                ? <img src={activeCall.otherUser.image} alt="" />
+                : (activeCall.otherUser?.name || "G").slice(0, 1).toUpperCase()}
+            </div>
+            <div className="call-stage-identity">
+              <strong>{activeCall.otherUser?.name || "GlassChat call"}</strong>
+              <span>{activeCall.status === "ringing" ? "Calling…" : activeCall.status === "active" ? "Connected · " + Math.floor(elapsed / 60).toString().padStart(2, "0") + ":" + (elapsed % 60).toString().padStart(2, "0") : "Connecting…"}</span>
+            </div>
           </div>
-          <button className="call-close" onClick={() => endCall(activeCall.status === "ringing" ? "cancelled" : "ended")}>×</button>
+          <button className="call-close" aria-label="Close call" onClick={() => endCall(activeCall.status === "ringing" ? "cancelled" : "ended")}>×</button>
         </div>
         {streamCall && activeCall.status !== "ringing" ? (
           <div className="call-sdk-container">
@@ -434,7 +453,18 @@ export function CallingProvider({ children }) {
             </StreamCall>
           </div>
         ) : (
-          <div className="call-waiting">{activeCall.status === "ringing" ? "Waiting for the other person to answer…" : "Connecting to GetStream…"}</div>
+          <div className="call-waiting">
+            <div className="call-waiting-avatar">
+              {activeCall.otherUser?.image
+                ? <img src={activeCall.otherUser.image} alt="" />
+                : (activeCall.otherUser?.name || "G").slice(0, 1).toUpperCase()}
+            </div>
+            <strong>{activeCall.status === "ringing" ? "Calling…" : "Connecting securely"}</strong>
+            <span>{activeCall.status === "ringing" ? "Waiting for them to answer" : "Setting up your call"}</span>
+            <button onClick={() => endCall(activeCall.status === "ringing" ? "cancelled" : "ended")}>
+              {activeCall.status === "ringing" ? "Cancel call" : "End call"}
+            </button>
+          </div>
         )}
       </div>}
       {historyOpen && <div className="call-backdrop" role="dialog" aria-modal="true" aria-label="Call history">
