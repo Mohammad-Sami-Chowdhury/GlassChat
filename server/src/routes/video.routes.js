@@ -7,6 +7,7 @@ import { requireAuth } from "../middleware/require-auth.js";
 import { asyncHandler } from "../middleware/async-handler.js";
 import { HttpError } from "../utils/http-error.js";
 import { generateZegoToken04 } from "../services/zego-token.service.js";
+import { sendCallPush } from "../services/push.service.js";
 
 const router = Router();
 router.use(requireAuth);
@@ -104,6 +105,7 @@ router.post("/calls/invite", asyncHandler(async (req, res) => {
     callType: input.callType,
     createdAt: session.createdAt,
   });
+  void sendCallPush({ userId: input.calleeId, callerName: caller?.name, sessionId: session.id, callType: input.callType });
   res.status(201).json({ success: true, data: { session } });
 }));
 
