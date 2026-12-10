@@ -20,7 +20,7 @@ r.get("/me", asyncHandler(async (req, res) => {
 r.patch("/me", asyncHandler(async (req, res) => {
   const data = z.object({
     name: z.string().trim().min(1).max(80).optional(),
-    username: z.string().trim().min(3).max(24).regex(/^[a-zA-Z0-9_]+$/).optional(),
+    username: z.preprocess(value => value === "" ? null : value, z.union([z.string().trim().min(3).max(24).regex(/^[a-zA-Z0-9_]+$/), z.null()])).optional(),
     bio: z.string().max(160).nullable().optional(),
     image: z.string().url().nullable().optional(),
   }).refine(x => Object.keys(x).length > 0).parse(req.body);
