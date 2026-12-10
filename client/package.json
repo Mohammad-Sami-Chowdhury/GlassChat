@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "dev:https": "next dev --hostname 0.0.0.0 --experimental-https --experimental-https-key ../certs/192.168.0.200-key.pem --experimental-https-cert ../certs/192.168.0.200.pem",
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
