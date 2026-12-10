@@ -51,7 +51,7 @@ r.get("/conversations", asyncHandler(async (req, res) => {
     where: { members: { some: { userId: req.user.id } } },
     include: {
       members: { include: { user: { select: { id: true, name: true, image: true, username: true } } } },
-      messages: { orderBy: { createdAt: "desc" }, take: 1, include: messageInclude },
+      messages: { orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 1, include: messageInclude },
     },
     orderBy: { updatedAt: "desc" },
     take: 50,
@@ -140,7 +140,7 @@ r.get("/conversations/:id/messages", asyncHandler(async (req, res) => {
   }
   const rows = await prisma.message.findMany({
     where: { conversationId: req.params.id },
-    orderBy: { createdAt: "desc" },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: q.limit,
     ...(q.cursor ? { skip: 1, cursor: { id: q.cursor } } : {}),
     include: messageInclude,
