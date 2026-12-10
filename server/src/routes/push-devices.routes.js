@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "../config/prisma.js";
 import { requireAuth } from "../middleware/require-auth.js";
 import { asyncHandler } from "../middleware/async-handler.js";
+import { HttpError } from "../utils/http-error.js";
 
 const router = Router();
 router.use(requireAuth);
@@ -26,10 +27,21 @@ router.post("/", asyncHandler(async (req, res) => {
   const device = await prisma.pushDevice.upsert({
     where: { token: input.token },
     create: { ...input, userId: req.user.id, enabled: true, lastSeenAt: new Date() },
-    update: { ...input, userId: req.user.id, enabled: true, lastSeenAt: new Date() },
-    select: { id: true, platform: true, provider: true, deviceId: true, enabled: true, lastSeenAt: true },
+    // Never transfer an existing push token to another account.
+    update: {
+      platform: input.platform,
+      provider: input.provider,
+      deviceId: input.deviceId,
+      enabled: true,
+      lastSeenAt: new Date(),
+    },
+    select: { id: true, userId: true, platform: true, provider: true, deviceId: true, enabled: true, lastSeenAt: true },
   });
-  res.status(201).json({ success: true, data: { device } });
+  if (device.userId !== req.user.id) {
+    throw new HttpError(409, "This push token is already registered to another account", "PUSH_TOKEN_IN_USE");
+  }
+  const { userId: _ownerId, ...publicDevice } = device;
+  res.status(201).json({ success: true, data: { device: publicDevice } });
 }));
 
 router.get("/", asyncHandler(async (req, res) => {
