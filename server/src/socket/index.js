@@ -7,6 +7,7 @@ import logger from "../config/logger.js";
 import { sendNewMessagePush } from "../services/push.service.js";
 import { serializableTransaction } from "../utils/prisma-transaction.js";
 import { deleteMessageAndAttachments } from "../services/attachment.service.js";
+import { endStreamCall } from "../services/stream-video.service.js";
 
 const messageInclude = { sender: { select: { id: true, name: true, image: true, username: true } }, receipts: { select: { userId: true, deliveredAt: true, readAt: true } }, attachments: { select: { id: true, originalName: true, mimeType: true, sizeBytes: true, scanStatus: true, createdAt: true } } };
 const messageWindows = new Map();
@@ -341,6 +342,7 @@ export function attachSocketServer(server) {
                 });
                 await tx.callParticipantLock.deleteMany({ where: { callSessionId: call.id } });
               });
+              await endStreamCall(call);
               const payload = { sessionId: call.id, conversationId: call.conversationId, status, endedBy: userId, endedAt };
               io.to("user:" + call.createdById).emit("call:ended", payload);
               if (call.calleeId) io.to("user:" + call.calleeId).emit("call:ended", payload);
