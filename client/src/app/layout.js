@@ -1,6 +1,6 @@
 import localFont from "next/font/local";
-import "./globals.css";
 import "@stream-io/video-react-sdk/dist/css/styles.css";
+import "./globals.css";
 import { SessionProvider } from "@/components/auth/SessionProvider";
 import { SocketProvider } from "@/app/providers/SocketProvider";
 import { CallingProvider } from "@/app/providers/CallingProvider";
