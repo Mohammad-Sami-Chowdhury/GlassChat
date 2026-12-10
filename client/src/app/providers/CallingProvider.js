@@ -25,7 +25,7 @@ function CallGlyph({ name }) {
   return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.12 4.2 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.96.36 1.9.7 2.8a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.9.34 1.84.58 2.8.7A2 2 0 0 1 22 16.92Z" /></svg>;
 }
 
-function StreamCallControls({ callType, onHangup }) {
+function StreamCallControls({ call, callType, onHangup }) {
   const { useMicrophoneState, useCameraState, useCallCallingState } = useCallStateHooks();
   const { microphone, isMute: micMuted } = useMicrophoneState();
   const { camera, isMute: cameraMuted } = useCameraState();
@@ -33,7 +33,7 @@ function StreamCallControls({ callType, onHangup }) {
 
   return (
     <div className="stream-call-controls" aria-label="Call controls">
-      <button type="button" className={micMuted ? "is-muted" : ""} onClick={() => microphone.toggle()} aria-label={micMuted ? "Unmute microphone" : "Mute microphone"} aria-pressed={micMuted}>
+      <button type="button" className={micMuted ? "is-muted" : ""} onClick={() => {\n        // A direct user gesture can also unlock remote audio playback on mobile browsers.\n        call.resumeAudio?.().catch(() => {});\n        microphone.toggle();\n      }} aria-label={micMuted ? "Unmute microphone" : "Mute microphone"} aria-pressed={micMuted}>
         <span className="control-icon"><CallGlyph name={micMuted ? "mic-off" : "mic"} /></span>
         <span className="control-label">{micMuted ? "Unmute" : "Mute"}</span>
       </button>
@@ -104,7 +104,7 @@ function StreamCallMedia({ call, callType, onJoined, onHangup, onError }) {
           callingState === CallingState.RECONNECTING ? "Reconnecting…" :
           callingState === CallingState.JOINING ? "Connecting…" : "Waiting for connection…"}
       </div>
-      <StreamCallControls callType={callType} onHangup={onHangup} />
+      <StreamCallControls call={call} callType={callType} onHangup={onHangup} />
     </StreamTheme>
   );
 }
