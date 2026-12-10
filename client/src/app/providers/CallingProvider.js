@@ -1,6 +1,15 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import {
+  CallingState,
+  SpeakerLayout,
+  StreamCall,
+  StreamTheme,
+  StreamVideo,
+  StreamVideoClient,
+  useCallStateHooks,
+} from "@stream-io/video-react-sdk";
 import { useAuth } from "@/components/auth/SessionProvider";
 import { useSocket } from "@/app/providers/SocketProvider";
 import { apiRequest } from "@/lib/auth";
@@ -8,31 +17,76 @@ import { apiRequest } from "@/lib/auth";
 const CallingContext = createContext(null);
 const API_BASE = "/video";
 
-function loadZegoUIKit() {
-  if (typeof window === "undefined") return Promise.reject(new Error("Calling is available in a browser only."));
-  if (window.ZegoUIKitPrebuilt) return Promise.resolve(window.ZegoUIKitPrebuilt);
-  return new Promise((resolve, reject) => {
-    const existing = document.querySelector('script[data-glasschat-zego="true"]');
-    if (existing) {
-      existing.addEventListener("load", () => resolve(window.ZegoUIKitPrebuilt), { once: true });
-      existing.addEventListener("error", () => reject(new Error("Could not load the ZEGOCLOUD calling SDK.")), { once: true });
-      return;
-    }
-    const script = document.createElement("script");
-    script.src = "https://unpkg.com/@zegocloud/zego-uikit-prebuilt/zego-uikit-prebuilt.js";
-    script.async = true;
-    script.dataset.glasschatZego = "true";
-    script.onload = () => window.ZegoUIKitPrebuilt
-      ? resolve(window.ZegoUIKitPrebuilt)
-      : reject(new Error("ZEGOCLOUD SDK loaded but was not initialized."));
-    script.onerror = () => reject(new Error("Could not load the ZEGOCLOUD calling SDK."));
-    document.head.appendChild(script);
-  });
+function StreamCallControls({ callType, onHangup }) {
+  const { useMicrophoneState, useCameraState, useCallCallingState } = useCallStateHooks();
+  const { microphone, isMute: micMuted } = useMicrophoneState();
+  const { camera, isMute: cameraMuted } = useCameraState();
+  const callingState = useCallCallingState();
+
+  return (
+    <div className="stream-call-controls">
+      <button type="button" onClick={() => microphone.toggle()} aria-label={micMuted ? "Unmute microphone" : "Mute microphone"}>
+        {micMuted ? "Unmute" : "Mute"}
+      </button>
+      {callType === "video" && (
+        <button type="button" onClick={() => camera.toggle()} aria-label={cameraMuted ? "Turn camera on" : "Turn camera off"}>
+          {cameraMuted ? "Camera on" : "Camera off"}
+        </button>
+      )}
+      <button type="button" className="stream-call-hangup" onClick={onHangup} disabled={callingState === CallingState.LEFT}>
+        End call
+      </button>
+    </div>
+  );
+}
+
+function StreamCallMedia({ call, callType, onJoined, onHangup, onError }) {
+  const { useCallCallingState } = useCallStateHooks();
+  const callingState = useCallCallingState();
+  const joinedRef = useRef(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    const join = async () => {
+      try {
+        if (callType === "audio") await call.camera.disable();
+        else await call.camera.enable();
+        await call.microphone.enable();
+        await call.join();
+        if (!cancelled && !joinedRef.current) {
+          joinedRef.current = true;
+          onJoined();
+        }
+      } catch (error) {
+        if (!cancelled) onError(error);
+      }
+    };
+    join();
+    return () => {
+      cancelled = true;
+      call.leave().catch(() => {});
+    };
+  }, [call, callType, onJoined, onError]);
+
+  return (
+    <StreamTheme>
+      <div className="stream-call-media">
+        <SpeakerLayout participantsBarPosition="bottom" />
+      </div>
+      <div className="stream-call-state">
+        {callingState === CallingState.JOINED ? "Connected" :
+          callingState === CallingState.RECONNECTING ? "Reconnecting…" :
+          callingState === CallingState.JOINING ? "Connecting…" : "Waiting for connection…"}
+      </div>
+      <StreamCallControls callType={callType} onHangup={onHangup} />
+    </StreamTheme>
+  );
 }
 
 export function CallingProvider({ children }) {
   const { user } = useAuth();
   const { socket, connected } = useSocket();
+  const [streamClient, setStreamClient] = useState(null);
   const [incomingCall, setIncomingCall] = useState(null);
   const [activeCall, setActiveCall] = useState(null);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -40,46 +94,91 @@ export function CallingProvider({ children }) {
   const [historyLoading, setHistoryLoading] = useState(false);
   const [notice, setNotice] = useState("");
   const [elapsed, setElapsed] = useState(0);
-  const [sdkReady, setSdkReady] = useState(false);
-  const containerRef = useRef(null);
-  const zegoRef = useRef(null);
-  const joiningRef = useRef(false);
-  const endingRef = useRef(false);
   const activeCallRef = useRef(activeCall);
+  const incomingCallRef = useRef(incomingCall);
+  const endingRef = useRef(false);
   activeCallRef.current = activeCall;
+  incomingCallRef.current = incomingCall;
+
+  useEffect(() => {
+    let cancelled = false;
+    let instance;
+    if (!user?.id) {
+      setStreamClient(null);
+      return undefined;
+    }
+
+    const connect = async () => {
+      try {
+        const auth = await apiRequest(API_BASE + "/user-token");
+        if (cancelled) return;
+        const streamUser = {
+          id: user.id,
+          name: user.name || "GlassChat user",
+          ...(user.image ? { image: user.image } : {}),
+        };
+        instance = new StreamVideoClient({
+          apiKey: auth.data.apiKey,
+          user: streamUser,
+          token: auth.data.token,
+          tokenProvider: async () => {
+            const refreshed = await apiRequest(API_BASE + "/user-token");
+            return refreshed.data.token;
+          },
+        });
+        if (!cancelled) setStreamClient(instance);
+      } catch (error) {
+        if (!cancelled) setNotice(error.message || "Could not connect to GetStream Video.");
+      }
+    };
+    connect();
+
+    return () => {
+      cancelled = true;
+      if (instance) instance.disconnectUser().catch(() => {});
+      setStreamClient(null);
+    };
+  }, [user?.id, user?.name, user?.image]);
 
   const startCall = useCallback(async (conversationId, callee, callType) => {
     if (!connected || !socket) return setNotice("Live connection is unavailable. Reconnect and try again.");
+    if (!streamClient) return setNotice("GetStream is still connecting. Please try again in a moment.");
     if (!callee?.id) return setNotice("This conversation does not have a valid call recipient.");
-    if (activeCallRef.current || incomingCall) return setNotice("You are already handling a call.");
+    if (activeCallRef.current || incomingCallRef.current) return setNotice("You are already handling a call.");
     try {
       const result = await apiRequest(API_BASE + "/calls/invite", {
         method: "POST",
         body: JSON.stringify({ conversationId, calleeId: callee.id, callType }),
       });
+      const session = result.data.session;
       setActiveCall({
-        sessionId: result.data.session.id,
+        sessionId: session.id,
         conversationId,
         callType,
+        streamCallId: session.streamCallId,
+        streamCallType: session.streamCallType,
         direction: "outgoing",
         status: "ringing",
         otherUser: callee,
       });
-      const latest = await apiRequest(API_BASE + "/calls/" + result.data.session.id);
-      if (["connecting", "active"].includes(latest.data?.session?.status)) {
-        setActiveCall(current => current?.sessionId === result.data.session.id
-          ? { ...current, status: latest.data.session.status, startedAt: latest.data.session.startedAt } : current);
-      }
     } catch (error) {
       setNotice(error.message || "Could not start the call.");
     }
-  }, [connected, socket, incomingCall]);
+  }, [connected, socket, streamClient]);
 
   const endCall = useCallback(async (reason = "ended") => {
     const current = activeCallRef.current;
     if (!current || endingRef.current) return;
     endingRef.current = true;
     try {
+      const call = streamClient?.call(current.streamCallType, current.streamCallId);
+      if (call) {
+        if (reason === "cancelled" && current.status === "ringing") {
+          await call.leave({ reject: true, reason: "cancel" }).catch(() => {});
+        } else {
+          await call.endCall().catch(() => {});
+        }
+      }
       if (reason === "cancelled" && current.direction === "outgoing" && current.status === "ringing") {
         await apiRequest(API_BASE + "/calls/" + current.sessionId + "/cancel", { method: "POST", body: "{}" });
       } else {
@@ -88,17 +187,13 @@ export function CallingProvider({ children }) {
     } catch (error) {
       setNotice(error.message || "The call could not be ended cleanly.");
     } finally {
-      zegoRef.current?.destroy?.();
-      zegoRef.current = null;
-      joiningRef.current = false;
-      setSdkReady(false);
       setActiveCall(null);
       endingRef.current = false;
     }
-  }, []);
+  }, [streamClient]);
 
   const acceptCall = useCallback(async () => {
-    if (!incomingCall) return;
+    if (!incomingCall || !streamClient) return;
     const incoming = incomingCall;
     setIncomingCall(null);
     try {
@@ -107,6 +202,8 @@ export function CallingProvider({ children }) {
         sessionId: incoming.sessionId,
         conversationId: incoming.conversationId,
         callType: incoming.callType,
+        streamCallId: incoming.streamCallId,
+        streamCallType: incoming.streamCallType || (incoming.callType === "audio" ? "audio_call" : "default"),
         direction: "incoming",
         status: "connecting",
         otherUser: incoming.caller,
@@ -114,24 +211,25 @@ export function CallingProvider({ children }) {
     } catch (error) {
       setNotice(error.message || "Could not accept the call.");
     }
-  }, [incomingCall]);
+  }, [incomingCall, streamClient]);
 
   const rejectCall = useCallback(async () => {
     if (!incomingCall) return;
     const incoming = incomingCall;
     setIncomingCall(null);
     try {
+      if (streamClient && incoming.streamCallId) {
+        const call = streamClient.call(incoming.streamCallType || (incoming.callType === "audio" ? "audio_call" : "default"), incoming.streamCallId);
+        await call.leave({ reject: true, reason: "decline" }).catch(() => {});
+      }
       await apiRequest(API_BASE + "/calls/" + incoming.sessionId + "/reject", { method: "POST", body: "{}" });
     } catch (error) {
       setNotice(error.message || "Could not reject the call.");
     }
-  }, [incomingCall]);
+  }, [incomingCall, streamClient]);
 
   const openCallHistory = useCallback(async () => {
     setHistoryOpen(true);
-    if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "default") {
-      Notification.requestPermission().catch(() => {});
-    }
     setHistoryLoading(true);
     try {
       const result = await apiRequest(API_BASE + "/history?limit=50");
@@ -143,10 +241,22 @@ export function CallingProvider({ children }) {
     }
   }, []);
 
+  const handleJoined = useCallback((sessionId) => {
+    apiRequest(API_BASE + "/calls/" + sessionId + "/started", {
+      method: "POST", body: "{}",
+    }).catch(error => setNotice(error.message || "Could not update call status."));
+  }, []);
+
+  const handleMediaError = useCallback((sessionId, error) => {
+    setNotice(error?.message || "Could not connect to the call. Check microphone and camera permissions.");
+    apiRequest(API_BASE + "/calls/" + sessionId + "/end", { method: "POST", body: "{}" }).catch(() => {});
+    setActiveCall(current => current?.sessionId === sessionId ? null : current);
+  }, []);
+
   useEffect(() => {
     if (!socket) return;
     const onIncoming = payload => {
-      if (activeCallRef.current) {
+      if (activeCallRef.current || incomingCallRef.current) {
         apiRequest(API_BASE + "/calls/" + payload.sessionId + "/reject", { method: "POST", body: "{}" }).catch(() => {});
         return;
       }
@@ -156,109 +266,29 @@ export function CallingProvider({ children }) {
           payload.callType === "audio" ? "Incoming audio call" : "Incoming video call",
           { body: (payload.caller?.name || "Someone") + " is calling you", tag: "glasschat-call-" + payload.sessionId }
         );
-        notification.onclick = () => {
-          window.focus();
-          notification.close();
-        };
+        notification.onclick = () => { window.focus(); notification.close(); };
       }
     };
     const onAccepted = payload => {
       setActiveCall(current => current?.sessionId === payload.sessionId
-        ? { ...current, status: "connecting" } : current);
-    };
-    const onConnected = payload => {
-      setActiveCall(current => current?.sessionId === payload.sessionId
-        ? { ...current, status: "active", startedAt: payload.startedAt } : current);
+        ? { ...current, status: "connecting", streamCallId: payload.streamCallId, streamCallType: payload.streamCallType } : current);
     };
     const onEnded = payload => {
       setIncomingCall(current => current?.sessionId === payload.sessionId ? null : current);
       if (activeCallRef.current?.sessionId === payload.sessionId) {
-        zegoRef.current?.destroy?.();
-        zegoRef.current = null;
-        joiningRef.current = false;
-        setSdkReady(false);
         setNotice(payload.status === "missed" ? "Missed call." : payload.status === "rejected" ? "Call declined." : "Call ended.");
         setActiveCall(null);
       }
     };
     socket.on("call:incoming", onIncoming);
     socket.on("call:accepted", onAccepted);
-    socket.on("call:connected", onConnected);
     socket.on("call:ended", onEnded);
     return () => {
       socket.off("call:incoming", onIncoming);
       socket.off("call:accepted", onAccepted);
-      socket.off("call:connected", onConnected);
       socket.off("call:ended", onEnded);
     };
   }, [socket]);
-
-  useEffect(() => {
-    if (!activeCall || !["connecting", "active"].includes(activeCall.status) || activeCall.token || joiningRef.current) return;
-    let cancelled = false;
-    joiningRef.current = true;
-    apiRequest(API_BASE + "/calls/" + activeCall.sessionId + "/token", { method: "POST", body: "{}" })
-      .then(result => {
-        if (!cancelled) setActiveCall(current => current?.sessionId === activeCall.sessionId
-          ? { ...current, ...result.data, token: result.data.token } : current);
-      })
-      .catch(error => {
-        if (!cancelled) {
-          setNotice(error.message || "Could not authorize the call room.");
-          apiRequest(API_BASE + "/calls/" + activeCall.sessionId + "/end", { method: "POST", body: "{}" }).catch(() => {});
-          setActiveCall(null);
-        }
-      })
-      .finally(() => { joiningRef.current = false; });
-    return () => { cancelled = true; };
-  }, [activeCall]);
-
-  useEffect(() => {
-    if (!activeCall?.token || !containerRef.current || zegoRef.current) return;
-    let cancelled = false;
-    const join = async () => {
-      try {
-        const ZegoUIKitPrebuilt = await loadZegoUIKit();
-        if (cancelled || !containerRef.current) return;
-        const kitToken = ZegoUIKitPrebuilt.generateKitTokenForProduction(
-          activeCall.appId,
-          activeCall.token,
-          activeCall.roomId,
-          activeCall.userId,
-          activeCall.userName
-        );
-        const instance = ZegoUIKitPrebuilt.create(kitToken);
-        zegoRef.current = instance;
-        await instance.joinRoom({
-          container: containerRef.current,
-          scenario: { mode: ZegoUIKitPrebuilt.OneONoneCall },
-          showPreJoinView: false,
-          turnOnCameraWhenJoining: activeCall.callType === "video",
-          showMyCameraToggleButton: activeCall.callType === "video",
-          showAudioVideoSettingsButton: true,
-          showScreenSharingButton: false,
-          showRoomTimer: false,
-          showTextChat: false,
-          showUserList: false,
-          maxUsers: 2,
-          onJoinRoom: () => {
-            apiRequest(API_BASE + "/calls/" + activeCall.sessionId + "/started", {
-              method: "POST", body: "{}",
-            }).catch(error => setNotice(error.message));
-          },
-          onLeave: () => { endCall("ended"); },
-        });
-        setSdkReady(true);
-      } catch (error) {
-        setNotice(error.message || "Could not connect to the calling service.");
-        apiRequest(API_BASE + "/calls/" + activeCall.sessionId + "/end", { method: "POST", body: "{}" }).catch(() => {});
-        setActiveCall(null);
-        joiningRef.current = false;
-      }
-    };
-    join();
-    return () => { cancelled = true; };
-  }, [activeCall?.token, activeCall?.sessionId, endCall]);
 
   useEffect(() => {
     if (!activeCall?.startedAt) { setElapsed(0); return; }
@@ -304,10 +334,15 @@ export function CallingProvider({ children }) {
         if (!activeCallRef.current) {
           const pending = await apiRequest(API_BASE + "/pending");
           const call = pending.data?.call;
-          if (call && !activeCallRef.current) {
+          if (call && !activeCallRef.current && !incomingCallRef.current) {
             setIncomingCall({
-              sessionId: call.id, conversationId: call.conversationId,
-              caller: call.createdBy, callType: call.callType, createdAt: call.createdAt,
+              sessionId: call.id,
+              conversationId: call.conversationId,
+              caller: call.createdBy,
+              callType: call.callType,
+              streamCallId: call.streamCallId,
+              streamCallType: call.streamCallType,
+              createdAt: call.createdAt,
             });
           }
         }
@@ -316,15 +351,13 @@ export function CallingProvider({ children }) {
           const result = await apiRequest(API_BASE + "/calls/" + current.sessionId);
           const latest = result.data?.session;
           if (!latest || ["ended", "rejected", "cancelled", "missed"].includes(latest.status)) {
-            zegoRef.current?.destroy?.();
-            zegoRef.current = null;
             setActiveCall(null);
           } else {
             setActiveCall(value => value?.sessionId === current.sessionId
               ? { ...value, status: latest.status, startedAt: latest.startedAt || value.startedAt } : value);
           }
         }
-      } catch { /* Keep a live media session during transient network loss. */ }
+      } catch { /* Keep a connected media session during transient network loss. */ }
     };
     if (connected) recover();
     const onVisibility = () => { if (document.visibilityState === "visible") recover(); };
@@ -340,9 +373,13 @@ export function CallingProvider({ children }) {
     startCall, openCallHistory, activeCall, incomingCall, notice, setNotice,
   }), [startCall, openCallHistory, activeCall, incomingCall, notice]);
 
+  const streamCall = activeCall?.streamCallId && streamClient
+    ? streamClient.call(activeCall.streamCallType || (activeCall.callType === "audio" ? "audio_call" : "default"), activeCall.streamCallId)
+    : null;
+
   return (
     <CallingContext.Provider value={value}>
-      {children}
+      {streamClient ? <StreamVideo client={streamClient}>{children}</StreamVideo> : children}
       {incomingCall && <div className="call-backdrop" role="dialog" aria-modal="true" aria-label="Incoming call">
         <div className="call-dialog">
           <div className="call-avatar">{(incomingCall.caller?.name || "GC").slice(0, 1).toUpperCase()}</div>
@@ -351,18 +388,33 @@ export function CallingProvider({ children }) {
           <p>is calling you</p>
           <div className="call-dialog-actions">
             <button className="call-decline" onClick={rejectCall}>Decline</button>
-            <button className="call-accept" onClick={acceptCall}>Accept</button>
+            <button className="call-accept" onClick={acceptCall} disabled={!streamClient}>Accept</button>
           </div>
         </div>
       </div>}
       {activeCall && <div className="call-stage" role="dialog" aria-modal="true" aria-label="Active call">
         <div className="call-stage-top">
-          <div><strong>{activeCall.otherUser?.name || "GlassChat call"}</strong><span>{activeCall.status === "ringing" ? "Calling…" : activeCall.status === "active" ? "Connected · " + Math.floor(elapsed / 60).toString().padStart(2, "0") + ":" + (elapsed % 60).toString().padStart(2, "0") : "Connecting…"}</span></div>
+          <div>
+            <strong>{activeCall.otherUser?.name || "GlassChat call"}</strong>
+            <span>{activeCall.status === "ringing" ? "Calling…" : activeCall.status === "active" ? "Connected · " + Math.floor(elapsed / 60).toString().padStart(2, "0") + ":" + (elapsed % 60).toString().padStart(2, "0") : "Connecting…"}</span>
+          </div>
           <button className="call-close" onClick={() => endCall(activeCall.status === "ringing" ? "cancelled" : "ended")}>×</button>
         </div>
-        <div className="call-sdk-container" ref={containerRef} />
-        {activeCall.status === "ringing" && <div className="call-waiting">Waiting for {activeCall.otherUser?.name || "the other person"} to answer…</div>}
-        {!sdkReady && activeCall.status !== "ringing" && <div className="call-waiting">Preparing secure call…</div>}
+        {streamCall && activeCall.status !== "ringing" ? (
+          <div className="call-sdk-container">
+            <StreamCall call={streamCall}>
+              <StreamCallMedia
+                call={streamCall}
+                callType={activeCall.callType}
+                onJoined={() => handleJoined(activeCall.sessionId)}
+                onHangup={() => endCall("ended")}
+                onError={error => handleMediaError(activeCall.sessionId, error)}
+              />
+            </StreamCall>
+          </div>
+        ) : (
+          <div className="call-waiting">{activeCall.status === "ringing" ? "Waiting for the other person to answer…" : "Connecting to GetStream…"}</div>
+        )}
       </div>}
       {historyOpen && <div className="call-backdrop" role="dialog" aria-modal="true" aria-label="Call history">
         <div className="call-history-dialog">
