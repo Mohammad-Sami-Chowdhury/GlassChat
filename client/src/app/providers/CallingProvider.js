@@ -62,8 +62,23 @@ function StreamCallMedia({ call, callType, onJoined, onHangup, onError }) {
       try {
         if (callType === "audio") await call.camera.disable();
         else await call.camera.enable();
+        // This component is the single owner of local media startup for both
+        // incoming and outgoing calls. Do not enable the microphone in acceptCall().
         await call.microphone.enable();
         if (call.state.callingState !== CallingState.JOINED) await call.join();
+
+        // Log browser-reported processing flags to help diagnose device-specific
+        // echo issues (for example, iOS Safari/Chrome). No audio is recorded.
+        const audioTrack = call.microphone.state.mediaStream?.getAudioTracks?.()[0];
+        if (audioTrack?.getSettings) {
+          const settings = audioTrack.getSettings();
+          console.info("[GlassChat Audio] microphone capture settings", {
+            echoCancellation: settings.echoCancellation ?? "not reported",
+            noiseSuppression: settings.noiseSuppression ?? "not reported",
+            autoGainControl: settings.autoGainControl ?? "not reported",
+          });
+        }
+
         if (!cancelled && !joinedRef.current) {
           joinedRef.current = true;
           onJoined();
@@ -208,15 +223,11 @@ export function CallingProvider({ children }) {
     const incoming = incomingCall;
     setIncomingCall(null);
     const streamCallType = incoming.streamCallType || (incoming.callType === "audio" ? "audio_call" : "default");
-    const call = streamClient.call(streamCallType, incoming.streamCallId);
-    const mediaReady = Promise.all([
-      incoming.callType === "audio" ? call.camera.disable() : call.camera.enable(),
-      call.microphone.enable(),
-    ]);
-    const joining = mediaReady.then(() => call.join());
     try {
+      // StreamCallMedia owns camera/microphone setup and joins exactly once.
+      // Keeping media startup in one place avoids overlapping enable()/join()
+      // calls during the incoming-call transition.
       await apiRequest(API_BASE + "/calls/" + incoming.sessionId + "/accept", { method: "POST", body: "{}" });
-      await joining;
       setActiveCall({
         sessionId: incoming.sessionId,
         conversationId: incoming.conversationId,
@@ -228,6 +239,7 @@ export function CallingProvider({ children }) {
         otherUser: incoming.caller,
       });
     } catch (error) {
+      const call = streamClient.call(streamCallType, incoming.streamCallId);
       await call.leave({ reject: true, reason: "decline" }).catch(() => {});
       setNotice(error.message || "Could not accept the call.");
     }
