@@ -6,7 +6,7 @@ import { env } from "../config/env.js";
 import { requireAuth } from "../middleware/require-auth.js";
 import { asyncHandler } from "../middleware/async-handler.js";
 import { HttpError } from "../utils/http-error.js";
-import { generateZegoToken04 } from "../services/zego-token.service.js";
+import { getStreamClient, syncStreamUsers, endStreamCall } from "../services/stream-video.service.js";
 import { sendCallPush } from "../services/push.service.js";
 
 const ringingTimers = new Map();
@@ -98,6 +98,7 @@ async function finishCall(session, status, userId, io) {
     await releaseCallLocks(tx, session.id);
     return call;
   });
+  await endStreamCall(session);
   io?.to("user:" + session.createdById).emit("call:ended", {
     sessionId: session.id, conversationId: session.conversationId, status, endedBy: userId, endedAt,
   });
@@ -109,7 +110,7 @@ async function finishCall(session, status, userId, io) {
 
 // Start a one-to-one call. A database lock makes busy-user and duplicate-call checks atomic.
 router.post("/calls/invite", asyncHandler(async (req, res) => {
-  if (!env.zegoEnabled) throw new HttpError(503, "ZEGOCLOUD is not configured", "ZEGO_NOT_CONFIGURED");
+  if (!env.streamEnabled) throw new HttpError(503, "GetStream Video is not configured", "STREAM_NOT_CONFIGURED");
   const input = z.object({
     conversationId: z.string().min(1).max(100),
     calleeId: z.string().min(1).max(100),
@@ -135,7 +136,8 @@ router.post("/calls/invite", asyncHandler(async (req, res) => {
     where: { id: req.user.id },
     select: { id: true, name: true, image: true },
   });
-  const roomId = "gc" + randomUUID().replaceAll("-", "");
+  const streamCallId = "gc" + randomUUID().replaceAll("-", "");
+  const streamCallType = input.callType === "audio" ? "audio_call" : "default";
   let session;
   try {
     session = await prisma.$transaction(async tx => {
@@ -145,7 +147,8 @@ router.post("/calls/invite", asyncHandler(async (req, res) => {
           createdById: req.user.id,
           calleeId: input.calleeId,
           callType: input.callType,
-          zegoRoomId: roomId,
+          streamCallId,
+          streamCallType,
           activeConversationKey: conversation.id,
           status: "ringing",
         },
@@ -162,11 +165,32 @@ router.post("/calls/invite", asyncHandler(async (req, res) => {
     throw error;
   }
 
+  try {
+    const callee = await prisma.user.findUnique({
+      where: { id: input.calleeId },
+      select: { id: true, name: true, image: true },
+    });
+    await syncStreamUsers([caller, callee]);
+    await getStreamClient().video.call(streamCallType, streamCallId).getOrCreate({
+      ring: true,
+      video: input.callType === "video",
+      data: {
+        created_by_id: req.user.id,
+        members: [{ user_id: req.user.id }, { user_id: input.calleeId }],
+      },
+    });
+  } catch (error) {
+    await finishCall(session, "cancelled", req.user.id, io);
+    throw new HttpError(502, "Could not start the GetStream call. Check the Stream credentials and call type configuration.", "STREAM_CALL_CREATE_FAILED");
+  }
+
   io?.to("user:" + input.calleeId).emit("call:incoming", {
     sessionId: session.id,
     conversationId: conversation.id,
     caller,
     callType: input.callType,
+    streamCallId: session.streamCallId,
+    streamCallType: session.streamCallType,
     createdAt: session.createdAt,
   });
   scheduleRingingTimeout(session, io);
@@ -208,6 +232,7 @@ router.get("/calls/:sessionId", asyncHandler(async (req, res) => {
   const session = await getParticipantCall(req.params.sessionId, req.user.id);
   res.json({ success: true, data: { session: {
     id: session.id, status: session.status, callType: session.callType,
+    streamCallId: session.streamCallId, streamCallType: session.streamCallType,
     conversationId: session.conversationId, startedAt: session.startedAt,
     endedAt: session.endedAt, createdById: session.createdById, calleeId: session.calleeId,
   } } });
@@ -224,6 +249,7 @@ router.post("/calls/:sessionId/accept", asyncHandler(async (req, res) => {
   });
   req.app.get("io")?.to("user:" + session.createdById).emit("call:accepted", {
     sessionId: session.id, conversationId: session.conversationId, callType: session.callType,
+    streamCallId: session.streamCallId, streamCallType: session.streamCallType,
   });
   res.json({ success: true, data: { session: updated } });
 }));
@@ -244,22 +270,34 @@ router.post("/calls/:sessionId/cancel", asyncHandler(async (req, res) => {
   res.json({ success: true, data: { session: updated } });
 }));
 
+router.get("/user-token", asyncHandler(async (req, res) => {
+  if (!env.streamEnabled) throw new HttpError(503, "GetStream Video is not configured", "STREAM_NOT_CONFIGURED");
+  const token = getStreamClient().generateUserToken({
+    user_id: req.user.id,
+    validity_in_seconds: 3600,
+  });
+  res.json({ success: true, data: { apiKey: env.STREAM_API_KEY, token, userId: req.user.id } });
+}));
+
 router.post("/calls/:sessionId/token", asyncHandler(async (req, res) => {
-  if (!env.zegoEnabled) throw new HttpError(503, "ZEGOCLOUD is not configured", "ZEGO_NOT_CONFIGURED");
+  if (!env.streamEnabled) throw new HttpError(503, "GetStream Video is not configured", "STREAM_NOT_CONFIGURED");
   const session = await getParticipantCall(req.params.sessionId, req.user.id);
   if (!["connecting", "active"].includes(session.status)) {
     throw new HttpError(409, "The call must be accepted before joining its room", "CALL_NOT_READY");
   }
-  const token = generateZegoToken04(env.ZEGO_APP_ID, req.user.id, env.ZEGO_SERVER_SECRET, session.zegoRoomId, 3600);
+  const token = getStreamClient().generateUserToken({
+    user_id: req.user.id,
+    validity_in_seconds: 3600,
+  });
   res.json({
     success: true,
     data: {
-      appId: env.ZEGO_APP_ID,
+      apiKey: env.STREAM_API_KEY,
       token,
-      roomId: session.zegoRoomId,
+      callId: session.streamCallId,
+      callType: session.streamCallType,
       userId: req.user.id,
       userName: req.user.name || "GlassChat user",
-      callType: session.callType,
       sessionId: session.id,
     },
   });
