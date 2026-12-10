@@ -47,28 +47,37 @@ This branch does not yet claim full production readiness.
 - Delivery/read receipts need persisted receipt models and migrations.
 - Push notifications need APNs/FCM credentials and device registration.
 - File attachments need a separate upload policy and malware/content scanning.
-- Stream call-token issuance needs call/conversation authorization and mobile SDK integration.
+- GetStream call credentials, dashboard call-type permissions, webhook delivery, and real-device call testing must be configured before production.
 - E2EE requires a reviewed client-side protocol, key lifecycle, and a coordinated schema/client migration.
 - Rate limiting, abuse controls, account deletion, automated integration tests, deployment workflows, monitoring, backups, and load/security testing are still required.
 
 Existing message bodies are plaintext at rest and server-readable. Do not describe this version as end-to-end encrypted.
 
-## ZEGOCLOUD calling setup
+## GetStream Video calling setup
 
-GlassChat uses the ZEGOCLOUD Web UIKit for one-to-one audio/video media and the authenticated Socket.IO connection for call invitations and lifecycle events.
+GlassChat uses GetStream Video for one-to-one audio/video media, ringing, and call state. Socket.IO remains responsible for GlassChat chat presence and the app's incoming-call UI events; message delivery, typing, receipts, and conversation history are unchanged.
 
-Configure these backend environment variables (never expose the ServerSecret to the client):
+Configure these backend environment variables in your server environment (never expose the API secret to the browser):
 
 ```env
-ZEGO_APP_ID=your_numeric_app_id
-ZEGO_SERVER_SECRET=your_32_byte_server_secret
+STREAM_API_KEY=your_stream_video_api_key
+STREAM_API_SECRET=your_stream_video_api_secret
 ```
 
-Apply the database migration and regenerate Prisma after pulling:
+The API key and secret are available in the GetStream dashboard. Apply the new database migration and regenerate Prisma after pulling:
 
 ```bash
+cd server
+npm install
 npx prisma migrate deploy
 npx prisma generate
 ```
 
-The browser loads the ZEGOCLOUD UIKit from its official package CDN. Camera and microphone access requires a secure context (HTTPS, or localhost during development) and user permission. The web client is intended for supported desktop and mobile browsers; it is not a native Android/iOS SDK integration. Incoming push alerts are sent to devices already registered through the configured FCM/APNs providers.
+Install/update the client SDK dependencies from the client directory:
+
+```bash
+cd client
+npm install
+```
+
+Camera and microphone access requires a secure context (HTTPS, or localhost during development) and user permission. The current client is a Next.js web app; it uses Stream's web SDK in supported browsers/WebViews and is not a native Android/iOS application. Background behavior and picture-in-picture depend on browser and device support and must be verified on target devices. Configure call type permissions in the Stream dashboard and test with two separate authenticated users before production.
