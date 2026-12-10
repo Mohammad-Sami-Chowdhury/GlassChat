@@ -149,12 +149,16 @@ router.get("/pending", asyncHandler(async (req, res) => {
     select: { id: true, createdById: true, conversationId: true },
   });
   for (const call of stale) {
+    const endedAt = new Date();
     await prisma.$transaction(async tx => {
       await tx.callSession.updateMany({
         where: { id: call.id, status: "ringing" },
-        data: { status: "missed", endedAt: new Date(), activeConversationKey: null },
+        data: { status: "missed", endedAt, activeConversationKey: null },
       });
       await tx.callParticipantLock.deleteMany({ where: { callSessionId: call.id } });
+    });
+    req.app.get("io")?.to("user:" + call.createdById).emit("call:ended", {
+      sessionId: call.id, conversationId: call.conversationId, status: "missed", endedAt,
     });
   }
   const pending = await prisma.callSession.findMany({
