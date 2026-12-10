@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "node --watch src/index.js",
     "start": "node src/index.js",
-    "check": "node --check src/index.js && node --check src/app.js && node --check src/config/env.js && node --check src/middleware/distributed-rate-limit.js && node --check src/middleware/error-handler.js && node --check src/services/push.service.js && node --check src/services/attachment.service.js && node --check src/utils/prisma-transaction.js && node --check src/routes/receipts.routes.js && node --check src/routes/push-devices.routes.js && node --check src/routes/key-bundles.routes.js && node --check src/routes/attachments.routes.js && node --check src/routes/upload.routes.js && node --check src/routes/video.routes.js && node --check src/routes/chat.routes.js && node --check src/socket/index.js",
+    "check": "node --check src/index.js && node --check src/app.js && node --check src/config/env.js && node --check src/middleware/distributed-rate-limit.js && node --check src/middleware/error-handler.js && node --check src/services/push.service.js && node --check src/services/attachment.service.js && node --check src/utils/prisma-transaction.js && node --check src/routes/receipts.routes.js && node --check src/routes/push-devices.routes.js && node --check src/routes/key-bundles.routes.js && node --check src/routes/attachments.routes.js && node --check src/routes/upload.routes.js && node --check src/services/zego-token.service.js && node --check src/routes/video.routes.js && node --check src/routes/chat.routes.js && node --check src/socket/index.js",
     "prisma:generate": "prisma generate",
     "prisma:validate": "prisma validate",
     "db:migrate": "prisma migrate dev",
