@@ -218,7 +218,7 @@ router.post("/calls/:sessionId/token", asyncHandler(async (req, res) => {
     data: {
       appId: env.ZEGO_APP_ID,
       token,
-      roomId: session.streamCallId,
+      roomId: session.zegoRoomId,
       userId: req.user.id,
       userName: req.user.name || "GlassChat user",
       callType: session.callType,
