@@ -1,3 +1,7 @@
+DROP INDEX IF EXISTS "CallSession_streamCallId_key";
+ALTER TABLE "CallSession" RENAME COLUMN "streamCallId" TO "zegoRoomId";
+CREATE UNIQUE INDEX "CallSession_zegoRoomId_key" ON "CallSession"("zegoRoomId");
+
 ALTER TABLE "CallSession"
   ADD COLUMN "calleeId" TEXT,
   ADD COLUMN "callType" TEXT NOT NULL DEFAULT 'video',
