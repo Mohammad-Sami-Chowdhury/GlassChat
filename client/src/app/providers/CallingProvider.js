@@ -35,7 +35,7 @@ function StreamCallControls({ call, callType, onHangup }) {
     <div className="stream-call-controls" aria-label="Call controls">
       <button type="button" className={micMuted ? "is-muted" : ""} onClick={() => {
         // A direct user gesture can also unlock remote audio playback on mobile browsers.
-        call.resumeAudio?.().catch(() => {});
+        Promise.resolve(call.resumeAudio?.()).catch(() => {});
         microphone.toggle();
       }} aria-label={micMuted ? "Unmute microphone" : "Mute microphone"} aria-pressed={micMuted}>
         <span className="control-icon"><CallGlyph name={micMuted ? "mic-off" : "mic"} /></span>
@@ -64,12 +64,14 @@ function StreamCallMedia({ call, callType, onJoined, onHangup, onError }) {
     let cancelled = false;
     const join = async () => {
       try {
+        // Join first, then explicitly enable the local tracks. This follows the
+        // Stream SDK lifecycle and avoids call-type defaults re-muting mobile mics.
+        if (call.state.callingState !== CallingState.JOINED) await call.join();
         if (callType === "audio") await call.camera.disable();
         else await call.camera.enable();
-        // This component is the single owner of local media startup for both
-        // incoming and outgoing calls. Do not enable the microphone in acceptCall().
+        if (callType === "audio") await call.camera.disable();
+        else await call.camera.enable();
         await call.microphone.enable();
-        if (call.state.callingState !== CallingState.JOINED) await call.join();
 
         // Log browser-reported processing flags to help diagnose device-specific
         // echo issues (for example, iOS Safari/Chrome). No audio is recorded.
@@ -230,7 +232,7 @@ export function CallingProvider({ children }) {
     try {
       const streamCall = streamClient.call(streamCallType, incoming.streamCallId);
       // The Accept tap is a user gesture: unlock remote audio on mobile browsers.
-      streamCall.resumeAudio?.().catch(() => {});
+      Promise.resolve(streamCall.resumeAudio?.()).catch(() => {});
       // StreamCallMedia owns camera/microphone setup and joins exactly once.
       // Keeping media startup in one place avoids overlapping enable()/join()
       // calls during the incoming-call transition.
