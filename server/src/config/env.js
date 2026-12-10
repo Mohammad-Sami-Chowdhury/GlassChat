@@ -20,8 +20,8 @@ const schema = z.object({
   CLOUDINARY_CLOUD_NAME: z.string().default(""),
   CLOUDINARY_API_KEY: z.string().default(""),
   CLOUDINARY_API_SECRET: z.string().default(""),
-  ZEGO_APP_ID: z.coerce.number().int().min(0).max(4294967295).default(0),
-  ZEGO_SERVER_SECRET: z.string().default(""),
+  STREAM_API_KEY: z.string().default(""),
+  STREAM_API_SECRET: z.string().default(""),
   UPSTASH_REDIS_REST_URL: z.union([z.literal(""), z.string().url()]).default(""),
   UPSTASH_REDIS_REST_TOKEN: z.string().default(""),
   API_RATE_LIMIT: z.coerce.number().int().min(10).max(1000).default(120),
@@ -47,5 +47,5 @@ export const env = {
   smtpFrom: values.SMTP_FROM || values.SMTP_USER,
   googleEnabled: Boolean(values.GOOGLE_CLIENT_ID && values.GOOGLE_CLIENT_SECRET),
   cloudinaryEnabled: Boolean(values.CLOUDINARY_CLOUD_NAME && values.CLOUDINARY_API_KEY && values.CLOUDINARY_API_SECRET),
-  zegoEnabled: Boolean(values.ZEGO_APP_ID && values.ZEGO_SERVER_SECRET),
+  streamEnabled: Boolean(values.STREAM_API_KEY && values.STREAM_API_SECRET),
 };
