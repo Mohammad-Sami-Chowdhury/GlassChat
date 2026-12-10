@@ -173,7 +173,7 @@ export default function Home() {
     if (!conversationId || document.visibilityState !== "visible") return;
     let hasMore = true;
     while (hasMore) {
-      const result = await apiRequest("/conversations/" + encodeURIComponent(conversationId) + "/read?limit=5000", { method: "PUT" });
+      const result = await apiRequest("/conversations/" + encodeURIComponent(conversationId) + "/read?limit=500", { method: "PUT" });
       hasMore = Boolean(result.data?.hasMore);
     }
     setMessages(current => current.map(message => message.from === "them" ? { ...message, read: true, delivered: true } : message));
@@ -189,6 +189,16 @@ export default function Home() {
     document.addEventListener("visibilitychange", onVisibilityChange);
     return () => document.removeEventListener("visibilitychange", onVisibilityChange);
   }, [markConversationRead]);
+
+  useEffect(() => {
+    const previousConversationId = typingConversationRef.current;
+    if (previousConversationId && previousConversationId !== activeId) {
+      clearTimeout(typingTimerRef.current);
+      socket?.emit("typing:stop", { conversationId: previousConversationId });
+      typingActiveRef.current = false;
+      typingConversationRef.current = null;
+    }
+  }, [activeId, socket]);
 
   useEffect(() => { if (user?.id) refreshConversations(false); }, [user?.id, refreshConversations]);
 
@@ -284,6 +294,8 @@ export default function Home() {
   useEffect(() => () => {
     clearTimeout(typingTimerRef.current);
     if (typingActiveRef.current && typingConversationRef.current) socket?.emit("typing:stop", { conversationId: typingConversationRef.current });
+    typingActiveRef.current = false;
+    typingConversationRef.current = null;
   }, [socket]);
 
   useEffect(() => {
