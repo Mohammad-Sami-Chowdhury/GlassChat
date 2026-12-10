@@ -504,8 +504,8 @@ export default function Home() {
               <Avatar person={activeChat} online={activeOnline} />
               <div className="person-heading"><strong>{activeChat.name}</strong><span>{activeTyping ? "Typing…" : activeOnline ? "Active now" : activeChat.group ? "Group conversation" : "Offline"}</span></div>
               <div className="header-actions">
-                <GlassButton aria-label="Audio call" onClick={() => startCall(activeChat.id, activeChat.members?.[0], "audio")}><Icon name="phone" /></GlassButton>
-                <GlassButton aria-label="Video call" onClick={() => startCall(activeChat.id, activeChat.members?.[0], "video")}><Icon name="video" /></GlassButton>
+                <GlassButton aria-label="Audio call" disabled={activeChat.group} onClick={() => startCall(activeChat.id, activeChat.members?.[0], "audio")}><Icon name="phone" /></GlassButton>
+                <GlassButton aria-label="Video call" disabled={activeChat.group} onClick={() => startCall(activeChat.id, activeChat.members?.[0], "video")}><Icon name="video" /></GlassButton>
                 <span className="action-divider" />
                 <GlassButton aria-label="Conversation details" className={showDetails ? "action-active" : ""} onClick={() => setShowDetails(value => !value)}><Icon name="info" /></GlassButton>
               </div>
