@@ -13,7 +13,8 @@ Routes:
 - GET/POST `/contacts`
 - DELETE `/contacts/:userId`
 - POST `/uploads/image`
-- POST `/video/token`
+- GET `/video/user-token`
+- POST `/video/calls/:sessionId/token`
 
 Message edit/delete is sender-only. Conversation membership is checked before reading, editing, deleting, or leaving. User search requires at least two characters and returns only public profile fields (never email).
 
