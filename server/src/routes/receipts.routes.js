@@ -45,7 +45,7 @@ router.put("/messages/:messageId/:state", asyncHandler(async (req, res) => {
 router.put("/conversations/:conversationId/read", asyncHandler(async (req, res) => {
   const { conversationId } = req.params;
   const query = z.object({
-    limit: z.coerce.number().int().min(1).max(5000).default(1000),
+    limit: z.coerce.number().int().min(1).max(500).default(100),
   }).parse(req.query);
   const membership = await prisma.conversationMember.findUnique({
     where: { conversationId_userId: { conversationId, userId: req.user.id } },
