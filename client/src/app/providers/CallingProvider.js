@@ -129,6 +129,9 @@ export function CallingProvider({ children }) {
 
   const openCallHistory = useCallback(async () => {
     setHistoryOpen(true);
+    if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "default") {
+      Notification.requestPermission().catch(() => {});
+    }
     setHistoryLoading(true);
     try {
       const result = await apiRequest(API_BASE + "/history?limit=50");
@@ -148,6 +151,16 @@ export function CallingProvider({ children }) {
         return;
       }
       setIncomingCall(payload);
+      if (document.visibilityState !== "visible" && "Notification" in window && Notification.permission === "granted") {
+        const notification = new Notification(
+          payload.callType === "audio" ? "Incoming audio call" : "Incoming video call",
+          { body: (payload.caller?.name || "Someone") + " is calling you", tag: "glasschat-call-" + payload.sessionId }
+        );
+        notification.onclick = () => {
+          window.focus();
+          notification.close();
+        };
+      }
     };
     const onAccepted = payload => {
       setActiveCall(current => current?.sessionId === payload.sessionId
@@ -181,7 +194,7 @@ export function CallingProvider({ children }) {
   }, [socket]);
 
   useEffect(() => {
-    if (!activeCall || activeCall.status !== "connecting" || activeCall.token || joiningRef.current) return;
+    if (!activeCall || !["connecting", "active"].includes(activeCall.status) || activeCall.token || joiningRef.current) return;
     let cancelled = false;
     joiningRef.current = true;
     apiRequest(API_BASE + "/calls/" + activeCall.sessionId + "/token", { method: "POST", body: "{}" })
