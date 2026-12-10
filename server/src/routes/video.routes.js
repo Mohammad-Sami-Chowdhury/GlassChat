@@ -27,6 +27,7 @@ function scheduleRingingTimeout(session, io) {
       });
       if (!updated.count) return;
       await prisma.callParticipantLock.deleteMany({ where: { callSessionId: session.id } });
+      await endStreamCall(session);
       const payload = { sessionId: session.id, conversationId: session.conversationId, status: "missed", endedAt };
       io?.to("user:" + session.createdById).emit("call:ended", payload);
       if (session.calleeId) io?.to("user:" + session.calleeId).emit("call:ended", payload);
@@ -67,6 +68,7 @@ async function cleanupStaleParticipantLocks(userIds, io) {
       });
       await tx.callParticipantLock.deleteMany({ where: { callSessionId: call.id } });
     });
+    await endStreamCall(call);
     clearRingingTimer(call.id);
     const payload = { sessionId: call.id, conversationId: call.conversationId, status, endedAt };
     io?.to("user:" + call.createdById).emit("call:ended", payload);
@@ -204,7 +206,7 @@ router.get("/pending", asyncHandler(async (req, res) => {
   const cutoff = new Date(Date.now() - 60000);
   const stale = await prisma.callSession.findMany({
     where: { calleeId: req.user.id, status: "ringing", createdAt: { lt: cutoff } },
-    select: { id: true, createdById: true, conversationId: true },
+    select: { id: true, createdById: true, conversationId: true, streamCallId: true, streamCallType: true },
   });
   for (const call of stale) {
     const endedAt = new Date();
@@ -215,6 +217,7 @@ router.get("/pending", asyncHandler(async (req, res) => {
       });
       await tx.callParticipantLock.deleteMany({ where: { callSessionId: call.id } });
     });
+    await endStreamCall(call);
     req.app.get("io")?.to("user:" + call.createdById).emit("call:ended", {
       sessionId: call.id, conversationId: call.conversationId, status: "missed", endedAt,
     });
