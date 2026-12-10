@@ -7,6 +7,10 @@ ALTER TABLE "CallSession"
   ADD COLUMN "callType" TEXT NOT NULL DEFAULT 'video',
   ADD COLUMN "acceptedAt" TIMESTAMP(3);
 
+UPDATE "CallSession"
+SET "status" = 'ended', "endedAt" = COALESCE("endedAt", CURRENT_TIMESTAMP), "activeConversationKey" = NULL
+WHERE "status" IN ('created', 'active');
+
 ALTER TABLE "CallSession" ALTER COLUMN "status" SET DEFAULT 'ringing';
 
 CREATE TABLE "CallParticipantLock" (
