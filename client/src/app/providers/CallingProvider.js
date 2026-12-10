@@ -229,7 +229,7 @@ export function CallingProvider({ children }) {
         );
         const instance = ZegoUIKitPrebuilt.create(kitToken);
         zegoRef.current = instance;
-        instance.joinRoom({
+        await instance.joinRoom({
           container: containerRef.current,
           scenario: { mode: ZegoUIKitPrebuilt.OneONoneCall },
           showPreJoinView: false,
