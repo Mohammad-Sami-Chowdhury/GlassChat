@@ -370,7 +370,7 @@ export function CallingProvider({ children }) {
           {historyLoading ? <p className="call-history-empty">Loading call history…</p> : history.length ? history.map(item => (
             <div className="call-history-item" key={item.id}>
               <span className={"call-history-icon " + (item.direction === "incoming" ? "incoming" : "outgoing")}>{item.direction === "incoming" ? "↙" : "↗"}</span>
-              <div><strong>{item.otherUser?.name || "Unknown user"}</strong><span>{item.callType === "audio" ? "Audio" : "Video"} · {item.status}</span></div>
+              <div><strong>{item.otherUser?.name || "Unknown user"}</strong><span>{item.callType === "audio" ? "Audio" : "Video"} · {item.status} · {Math.floor((item.durationSeconds || 0) / 60)}:{String((item.durationSeconds || 0) % 60).padStart(2, "0")}</span></div>
               <time>{new Date(item.createdAt).toLocaleDateString()}</time>
             </div>
           )) : <p className="call-history-empty">No calls yet.</p>}
