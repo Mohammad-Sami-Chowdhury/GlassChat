@@ -6,6 +6,7 @@ import { useAuth } from "@/components/auth/SessionProvider";
 import { useSocket } from "@/app/providers/SocketProvider";
 import { apiRequest } from "@/lib/auth";
 import { GlassPanel } from "@/components/glass/GlassPanel";
+import { useCalling } from "@/app/providers/CallingProvider";
 
 const API_BASE = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000/api/v1").replace(/\/$/, "");
 const tones = ["violet", "orange", "pink", "mint", "blue", "gold"];
@@ -86,6 +87,7 @@ export default function Home() {
   const router = useRouter();
   const { user } = useAuth();
   const { socket, connected } = useSocket();
+  const { startCall, openCallHistory } = useCalling();
   const [chats, setChats] = useState([]);
   const [activeId, setActiveId] = useState(null);
   const [messages, setMessages] = useState([]);
@@ -457,7 +459,7 @@ export default function Home() {
           <div className="rail-links">
             <button className="rail-button active" aria-label="Chats"><Icon name="chats" /></button>
             <button className="rail-button" aria-label="Contacts" onClick={() => setShowNewChat(true)}><Icon name="contacts" /></button>
-            <button className="rail-button" aria-label="Calls" onClick={() => setNotice("Calling is a separate feature and is not connected to chat messaging.")}><Icon name="calls" /></button>
+            <button className="rail-button" aria-label="Calls" onClick={openCallHistory}><Icon name="calls" /></button>
             <button className="rail-button" aria-label="Archive" onClick={() => setNotice("Archive management is not available yet.")}><Icon name="archive" /></button>
           </div>
           <div className="rail-bottom">
@@ -502,8 +504,8 @@ export default function Home() {
               <Avatar person={activeChat} online={activeOnline} />
               <div className="person-heading"><strong>{activeChat.name}</strong><span>{activeTyping ? "Typing…" : activeOnline ? "Active now" : activeChat.group ? "Group conversation" : "Offline"}</span></div>
               <div className="header-actions">
-                <GlassButton aria-label="Audio call" onClick={() => setNotice("Audio calling is not connected yet.")}><Icon name="phone" /></GlassButton>
-                <GlassButton aria-label="Video call" onClick={() => setNotice("Video calling is not connected yet.")}><Icon name="video" /></GlassButton>
+                <GlassButton aria-label="Audio call" onClick={() => startCall(activeChat.id, activeChat.members?.[0], "audio")}><Icon name="phone" /></GlassButton>
+                <GlassButton aria-label="Video call" onClick={() => startCall(activeChat.id, activeChat.members?.[0], "video")}><Icon name="video" /></GlassButton>
                 <span className="action-divider" />
                 <GlassButton aria-label="Conversation details" className={showDetails ? "action-active" : ""} onClick={() => setShowDetails(value => !value)}><Icon name="info" /></GlassButton>
               </div>
