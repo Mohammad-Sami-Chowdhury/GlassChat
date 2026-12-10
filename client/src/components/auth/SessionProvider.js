@@ -49,8 +49,19 @@ export function SessionProvider({ children }) {
   }), [session, loading, error, refreshSession]);
 
   // Public auth pages must remain visible while the optional session check runs.
-  if ((loading && !isPublicPath) || (!session && !isPublicPath)) {
+  if (loading && !isPublicPath) {
     return <main className="session-loading" aria-live="polite"><span className="session-spinner" />Checking your GlassChat session…</main>;
+  }
+  if (!session && !isPublicPath) {
+    if (error) {
+      return (
+        <main className="session-loading" role="alert">
+          <p>Could not check your GlassChat session: {error}</p>
+          <button type="button" onClick={refreshSession}>Try again</button>
+        </main>
+      );
+    }
+    return <main className="session-loading" aria-live="polite"><span className="session-spinner" />Redirecting to sign in…</main>;
   }
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
