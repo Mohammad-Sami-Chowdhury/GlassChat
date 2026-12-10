@@ -300,7 +300,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid rgba(128, 170, 25
   background:rgba(255,255,255,.055);color:#d8e2dc;font-size:22px;cursor:pointer
 }
 .call-sdk-container{
-  position:relative;flex:1;min-height:0;overflow:hidden;border:1px solid rgba(255,255,255,.075);
+  flex:1;min-height:0;overflow:hidden;border:1px solid rgba(255,255,255,.075);
   border-radius:25px;background:#111815;box-shadow:0 20px 60px rgba(0,0,0,.24)
 }
 .call-waiting{
@@ -338,48 +338,21 @@ button:focus-visible, input:focus-visible { outline: 2px solid rgba(128, 170, 25
 /* GetStream media surface */
 .call-sdk-container .str-video__call{height:100%;min-height:0;background:transparent}
 .call-sdk-container .str-video__speaker-layout{height:100%;min-height:0;background:transparent}
-.stream-call-media{position:relative;display:flex;flex-direction:column;min-height:0;height:100%;gap:8px;padding:10px}
-.stream-call-media.is-video .call-participant-stage{flex:1;min-height:0}
-.stream-call-media .str-video__speaker-layout{height:100%;min-height:0}
-.stream-call-media.is-audio{justify-content:center}
-.stream-call-media.is-audio .call-participant-stage{
-  position:absolute;inset:0;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none
-}
-.call-audio-hero{
-  flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:11px;
-  min-height:0;padding:18px 12px;text-align:center
-}
-.call-audio-avatar{
-  width:clamp(112px,20vw,154px);height:clamp(112px,20vw,154px);display:grid;place-items:center;overflow:hidden;
-  margin-bottom:12px;border:1px solid rgba(255,255,255,.13);border-radius:50%;
-  background:#26362d;color:#e0eee5;font-size:48px;font-weight:650;
-  box-shadow:0 0 0 10px rgba(255,255,255,.025),0 0 0 23px rgba(255,255,255,.012),0 18px 55px rgba(0,0,0,.3)
-}
-.call-audio-avatar img{width:100%;height:100%;object-fit:cover}
-.call-audio-hero>strong{color:#f4f7f5;font-size:clamp(20px,3vw,27px);font-weight:650;letter-spacing:-.04em}
-.call-audio-hero>span{color:#9baaa1;font-size:12px}
-.call-audio-wave{height:24px;display:flex;align-items:center;justify-content:center;gap:4px;margin-top:9px}
-.call-audio-wave i{width:3px;height:7px;border-radius:99px;background:#78d7a5;animation:call-audio-wave 900ms ease-in-out infinite alternate}
-.call-audio-wave i:nth-child(2),.call-audio-wave i:nth-child(6){height:13px;animation-delay:120ms}
-.call-audio-wave i:nth-child(3),.call-audio-wave i:nth-child(5){height:19px;animation-delay:240ms}
-.call-audio-wave i:nth-child(4){height:23px;animation-delay:360ms}
+.stream-call-media{display:flex;flex-direction:column;min-height:0;height:100%;gap:8px;padding:10px}
+.stream-call-media .str-video__speaker-layout{flex:1;min-height:0}
 .stream-call-state{padding:4px 12px;color:#9eaaa2;text-align:center;font-size:11px}
 .stream-call-controls{
-  display:flex;justify-content:center;align-items:center;gap:clamp(12px,3vw,26px);
-  width:max-content;max-width:100%;margin:0 auto 4px;padding:13px 22px max(13px,env(safe-area-inset-bottom));
-  border:1px solid rgba(255,255,255,.075);border-radius:24px;background:rgba(255,255,255,.045);
-  backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)
+  display:flex;justify-content:center;align-items:center;gap:15px;
+  padding:13px 8px max(13px,env(safe-area-inset-bottom))
 }
 .stream-call-controls button{
-  min-width:66px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;
+  min-width:76px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;
   padding:0;border:0;background:transparent;color:#d8e2dc;font-size:10px;font-weight:550;cursor:pointer
 }
 .stream-call-controls .control-icon{
-  width:56px;height:56px;display:grid;place-items:center;border:1px solid rgba(255,255,255,.1);
-  border-radius:50%;background:rgba(255,255,255,.085);color:#eef4f0;transition:background .18s ease,transform .18s ease
+  width:54px;height:54px;display:grid;place-items:center;border:1px solid rgba(255,255,255,.1);
+  border-radius:50%;background:rgba(255,255,255,.075);color:#eef4f0
 }
-.stream-call-controls button:active .control-icon{transform:scale(.94)}
-@keyframes call-audio-wave{from{transform:scaleY(.55);opacity:.65}to{transform:scaleY(1);opacity:1}}
 .stream-call-controls .control-icon svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .stream-call-controls .control-label{line-height:1.2}
 .stream-call-controls button.is-muted .control-icon{background:rgba(220,173,83,.17);border-color:rgba(220,173,83,.2);color:#e7c98f}
@@ -392,11 +365,9 @@ button:focus-visible, input:focus-visible { outline: 2px solid rgba(128, 170, 25
   .call-stage{gap:10px;padding:max(14px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))}
   .call-sdk-container{border-radius:19px}
   .stream-call-media{padding:6px;gap:5px}
-  .stream-call-controls{gap:clamp(8px,3vw,16px);padding:11px 14px max(11px,env(safe-area-inset-bottom));border-radius:22px}
-  .stream-call-controls button{min-width:58px}
+  .stream-call-controls{gap:8px;padding:10px 4px max(10px,env(safe-area-inset-bottom))}
+  .stream-call-controls button{min-width:68px}
   .stream-call-controls .control-icon{width:50px;height:50px}
-  .call-audio-hero{padding:12px 8px}
-  .call-audio-avatar{width:112px;height:112px;font-size:38px}
   .call-waiting-avatar{width:112px;height:112px}
   .call-history-dialog{padding:23px;border-radius:25px}
 }
@@ -405,4 +376,4 @@ button:focus-visible, input:focus-visible { outline: 2px solid rgba(128, 170, 25
   .call-sdk-container{width:min(1120px,100%);align-self:center}
   .call-stage-top{width:min(1120px,100%);align-self:center}
 }
-@media(prefers-reduced-motion:reduce){.call-waiting-avatar,.call-audio-wave i{animation:none}}
+@media(prefers-reduced-motion:reduce){.call-waiting-avatar{animation:none}}
