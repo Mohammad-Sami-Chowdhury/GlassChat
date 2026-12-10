@@ -27,6 +27,7 @@ model User {
   keyBundles    DeviceKeyBundle[]
   uploadedFiles Attachment[] @relation("AttachmentUploader")
   createdCalls  CallSession[] @relation("CallCreator")
+  callLocks     CallParticipantLock[]
   receipts      MessageReceipt[]
 }
 
@@ -180,9 +181,13 @@ model CallSession {
   createdById    String
   streamCallId   String   @unique
   activeConversationKey String? @unique
-  status         String   @default("created")
+  calleeId       String?
+  callType       String   @default("video")
+  status         String   @default("ringing")
+  acceptedAt     DateTime?
   startedAt      DateTime?
   endedAt        DateTime?
+  locks          CallParticipantLock[]
   createdAt      DateTime @default(now())
   conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   createdBy      User     @relation("CallCreator", fields: [createdById], references: [id], onDelete: Cascade)
@@ -206,4 +211,14 @@ model DeviceKeyBundle {
   user                User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   @@unique([userId, deviceId])
   @@index([userId])
+}
+
+model CallParticipantLock {
+  userId        String   @id
+  callSessionId String
+  createdAt     DateTime @default(now())
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  callSession   CallSession @relation(fields: [callSessionId], references: [id], onDelete: Cascade)
+  @@unique([callSessionId, userId])
+  @@index([callSessionId])
 }
