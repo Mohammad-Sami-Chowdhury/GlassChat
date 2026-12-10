@@ -55,7 +55,7 @@ function StreamCallControls({ call, callType, onHangup }) {
   );
 }
 
-function StreamCallMedia({ call, callType, onJoined, onHangup, onError }) {
+function StreamCallMedia({ call, callType, otherUser, elapsed, onJoined, onHangup, onError }) {
   const { useCallCallingState } = useCallStateHooks();
   const callingState = useCallCallingState();
   const joinedRef = useRef(false);
@@ -101,7 +101,23 @@ function StreamCallMedia({ call, callType, onJoined, onHangup, onError }) {
   return (
     <StreamTheme>
       <div className={"stream-call-media " + (callType === "audio" ? "is-audio" : "is-video")}>
-        <SpeakerLayout participantsBarPosition="bottom" />
+        {callType === "audio" && (
+          <div className="audio-call-hero">
+            <div className="audio-call-avatar">
+              {otherUser?.image
+                ? <img src={otherUser.image} alt="" />
+                : (otherUser?.name || "G").slice(0, 1).toUpperCase()}
+            </div>
+            <strong>{otherUser?.name || "GlassChat user"}</strong>
+            <span>{callingState === CallingState.JOINED
+              ? "Connected · " + Math.floor(elapsed / 60).toString().padStart(2, "0") + ":" + (elapsed % 60).toString().padStart(2, "0")
+              : callingState === CallingState.RECONNECTING ? "Reconnecting…"
+              : "Connecting securely…"}</span>
+          </div>
+        )}
+        <div className="stream-call-participants">
+          <SpeakerLayout participantsBarPosition="bottom" />
+        </div>
       </div>
       <div className="stream-call-state">
         {callingState === CallingState.JOINED ? "Connected" :
@@ -473,6 +489,8 @@ export function CallingProvider({ children }) {
               <StreamCallMedia
                 call={streamCall}
                 callType={activeCall.callType}
+                otherUser={activeCall.otherUser}
+                elapsed={elapsed}
                 onJoined={onCallJoined}
                 onHangup={() => endCall("ended")}
                 onError={onCallError}

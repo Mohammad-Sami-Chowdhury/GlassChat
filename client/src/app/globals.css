@@ -377,3 +377,102 @@ button:focus-visible, input:focus-visible { outline: 2px solid rgba(128, 170, 25
   .call-stage-top{width:min(1120px,100%);align-self:center}
 }
 @media(prefers-reduced-motion:reduce){.call-waiting-avatar{animation:none}}
+
+
+/* Refined in-call experience — visual-only layer; Stream media remains mounted and visible. */
+.call-stage{
+  gap:16px;
+  background:
+    radial-gradient(ellipse at 50% 38%,rgba(35,58,46,.24),transparent 48%),
+    #070b09;
+}
+.call-stage-top{
+  min-height:58px;
+  padding:0 2px;
+}
+.call-stage-person{gap:13px}
+.call-stage-avatar{
+  width:44px;height:44px;flex-basis:44px;
+  border-color:rgba(210,231,218,.16);
+  background:#1b2821;
+}
+.call-stage-identity strong{font-size:14px;letter-spacing:-.015em}
+.call-stage-identity span{font-size:11px;color:#91a198}
+.call-close{
+  width:40px;height:40px;flex-basis:40px;
+  background:rgba(255,255,255,.065);
+  border-color:rgba(255,255,255,.12);
+  transition:background .18s ease,transform .18s ease;
+}
+.call-close:hover{background:rgba(255,255,255,.11);transform:scale(1.04)}
+.call-sdk-container{
+  border:1px solid rgba(210,231,218,.09);
+  border-radius:28px;
+  background:linear-gradient(155deg,rgba(24,35,29,.98),rgba(10,15,12,.99));
+  box-shadow:0 28px 90px rgba(0,0,0,.38),inset 0 1px rgba(255,255,255,.035);
+}
+.stream-call-media{gap:10px;padding:14px}
+.stream-call-participants{flex:1;min-height:0;display:flex}
+.stream-call-participants .str-video__speaker-layout{flex:1;min-height:0}
+.audio-call-hero{
+  flex:none;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:9px;padding:22px 12px 18px;
+  color:#f0f5f1;text-align:center;
+}
+.audio-call-avatar{
+  width:94px;height:94px;display:grid;place-items:center;overflow:hidden;
+  margin-bottom:5px;border:1px solid rgba(225,242,231,.18);border-radius:50%;
+  background:linear-gradient(145deg,#34483b,#1c2a21);
+  color:#e4eee7;font-size:34px;font-weight:650;
+  box-shadow:0 0 0 9px rgba(220,240,226,.035),0 16px 42px rgba(0,0,0,.34);
+}
+.audio-call-avatar img{width:100%;height:100%;object-fit:cover}
+.audio-call-hero strong{max-width:100%;overflow:hidden;font-size:19px;font-weight:650;letter-spacing:-.035em;text-overflow:ellipsis;white-space:nowrap}
+.audio-call-hero>span{color:#9eada3;font-size:11px;font-variant-numeric:tabular-nums}
+.stream-call-state{padding:3px 12px;color:#a1afa6;font-size:10px}
+.stream-call-controls{
+  flex:none;gap:24px;padding:14px 12px max(18px,env(safe-area-inset-bottom));
+  border:1px solid rgba(225,240,230,.085);border-radius:22px;
+  background:rgba(4,8,6,.56);
+  box-shadow:0 12px 34px rgba(0,0,0,.2),inset 0 1px rgba(255,255,255,.035);
+  backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px);
+}
+.stream-call-controls button{min-width:82px;gap:8px;color:#cbd7cf;font-size:10px}
+.stream-call-controls .control-icon{
+  width:58px;height:58px;border-color:rgba(230,242,234,.12);
+  background:rgba(230,242,234,.085);color:#eef5f0;
+  transition:transform .18s ease,background .18s ease;
+}
+.stream-call-controls button:hover .control-icon{transform:translateY(-2px);background:rgba(230,242,234,.14)}
+.stream-call-controls button.is-muted .control-icon{background:rgba(220,173,83,.16);border-color:rgba(220,173,83,.22)}
+.stream-call-controls .stream-call-hangup .control-icon{
+  width:62px;height:62px;background:#d94d58;border-color:#e3656e;
+  box-shadow:0 7px 22px rgba(217,77,88,.24);
+}
+.stream-call-controls .stream-call-hangup:hover .control-icon{background:#e0525e}
+.stream-call-controls button:focus-visible,.call-close:focus-visible{
+  outline:2px solid #a8d7b8;outline-offset:4px;
+}
+.str-video__speaker-layout__wrapper,.str-video__speaker-layout__spotlight{border-radius:20px;overflow:hidden}
+@media(max-width:760px){
+  .call-stage{gap:11px}
+  .call-sdk-container{border-radius:23px}
+  .stream-call-media{padding:9px;gap:7px}
+  .audio-call-hero{padding:16px 8px 12px;gap:7px}
+  .audio-call-avatar{width:82px;height:82px;font-size:29px}
+  .audio-call-hero strong{font-size:17px}
+  .stream-call-participants{min-height:112px}
+  .stream-call-controls{
+    gap:13px;padding:11px 7px max(13px,env(safe-area-inset-bottom));
+    border-radius:19px;
+  }
+  .stream-call-controls button{min-width:70px;gap:7px}
+  .stream-call-controls .control-icon{width:52px;height:52px}
+  .stream-call-controls .stream-call-hangup .control-icon{width:56px;height:56px}
+}
+@media(min-width:761px){
+  .call-sdk-container{max-height:calc(100svh - 112px)}
+  .stream-call-media{padding:18px}
+  .audio-call-hero{padding:25px 12px 20px}
+}
