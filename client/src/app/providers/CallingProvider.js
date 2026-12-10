@@ -17,6 +17,14 @@ import { apiRequest } from "@/lib/auth";
 const CallingContext = createContext(null);
 const API_BASE = "/video";
 
+function CallGlyph({ name }) {
+  if (name === "mic") return <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3" /><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8" /></svg>;
+  if (name === "mic-off") return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 3 18 18M9 9v3a3 3 0 0 0 5.12 2.12M15 9V5a3 3 0 0 0-5.83-1M5 10v2a7 7 0 0 0 11.2 5.6M19 10v2a7 7 0 0 1-.5 2.6M12 19v3m-4 0h8" /></svg>;
+  if (name === "camera") return <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2" /><path d="m16 10 5-3v10l-5-3z" /></svg>;
+  if (name === "camera-off") return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 3 18 18M10 6h4a2 2 0 0 1 2 2v2l5-3v10l-5-3v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2" /></svg>;
+  return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.12 4.2 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.96.36 1.9.7 2.8a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.9.34 1.84.58 2.8.7A2 2 0 0 1 22 16.92Z" /></svg>;
+}
+
 function StreamCallControls({ callType, onHangup }) {
   const { useMicrophoneState, useCameraState, useCallCallingState } = useCallStateHooks();
   const { microphone, isMute: micMuted } = useMicrophoneState();
@@ -26,17 +34,17 @@ function StreamCallControls({ callType, onHangup }) {
   return (
     <div className="stream-call-controls" aria-label="Call controls">
       <button type="button" className={micMuted ? "is-muted" : ""} onClick={() => microphone.toggle()} aria-label={micMuted ? "Unmute microphone" : "Mute microphone"} aria-pressed={micMuted}>
-        <span className="control-icon" aria-hidden="true">{micMuted ? "◌" : "♩"}</span>
+        <span className="control-icon"><CallGlyph name={micMuted ? "mic-off" : "mic"} /></span>
         <span className="control-label">{micMuted ? "Unmute" : "Mute"}</span>
       </button>
       {callType === "video" && (
         <button type="button" className={cameraMuted ? "is-muted" : ""} onClick={() => camera.toggle()} aria-label={cameraMuted ? "Turn camera on" : "Turn camera off"} aria-pressed={cameraMuted}>
-          <span className="control-icon" aria-hidden="true">{cameraMuted ? "▧" : "▣"}</span>
+          <span className="control-icon"><CallGlyph name={cameraMuted ? "camera-off" : "camera"} /></span>
           <span className="control-label">{cameraMuted ? "Camera on" : "Camera off"}</span>
         </button>
       )}
       <button type="button" className="stream-call-hangup" onClick={onHangup} disabled={callingState === CallingState.LEFT} aria-label="End call">
-        <span className="control-icon" aria-hidden="true">⌕</span>
+        <span className="control-icon"><CallGlyph name="phone" /></span>
         <span className="control-label">End</span>
       </button>
     </div>
@@ -417,10 +425,10 @@ export function CallingProvider({ children }) {
           <div className="call-type-pill"><span aria-hidden="true">{incomingCall.callType === "audio" ? "◖" : "▣"}</span>{incomingCall.callType === "audio" ? "Voice call" : "Video call"}</div>
           <div className="call-dialog-actions">
             <button className="call-decline" onClick={rejectCall} aria-label="Decline call">
-              <span className="call-action-icon" aria-hidden="true">×</span><span>Decline</span>
+              <span className="call-action-icon call-action-decline-icon"><CallGlyph name="phone" /></span><span>Decline</span>
             </button>
             <button className="call-accept" onClick={acceptCall} disabled={!streamClient} aria-label="Accept call">
-              <span className="call-action-icon" aria-hidden="true">⌕</span><span>Accept</span>
+              <span className="call-action-icon"><CallGlyph name="phone" /></span><span>Accept</span>
             </button>
           </div>
         </div>
