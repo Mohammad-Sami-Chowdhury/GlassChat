@@ -61,13 +61,16 @@ async function cleanupStaleParticipantLocks(userIds, io) {
       ? (call.calleeId === lock.userId ? "missed" : "cancelled")
       : "ended";
     const endedAt = call.endedAt || new Date();
-    await prisma.$transaction(async tx => {
-      await tx.callSession.updateMany({
-        where: { id: call.id, status: { in: ["ringing", "connecting", "active", "ended", "rejected", "cancelled", "missed"] } },
+    const transitioned = await prisma.$transaction(async tx => {
+      const result = await tx.callSession.updateMany({
+        where: { id: call.id, status: call.status },
         data: { status, endedAt, activeConversationKey: null },
       });
+      if (result.count !== 1) return false;
       await tx.callParticipantLock.deleteMany({ where: { callSessionId: call.id } });
+      return true;
     });
+    if (!transitioned) continue;
     await endStreamCall(call);
     clearRingingTimer(call.id);
     const payload = { sessionId: call.id, conversationId: call.conversationId, status, endedAt };
@@ -218,13 +221,16 @@ router.get("/pending", asyncHandler(async (req, res) => {
   });
   for (const call of stale) {
     const endedAt = new Date();
-    await prisma.$transaction(async tx => {
-      await tx.callSession.updateMany({
+    const transitioned = await prisma.$transaction(async tx => {
+      const result = await tx.callSession.updateMany({
         where: { id: call.id, status: "ringing" },
         data: { status: "missed", endedAt, activeConversationKey: null },
       });
+      if (result.count !== 1) return false;
       await tx.callParticipantLock.deleteMany({ where: { callSessionId: call.id } });
+      return true;
     });
+    if (!transitioned) continue;
     await endStreamCall(call);
     req.app.get("io")?.to("user:" + call.createdById).emit("call:ended", {
       sessionId: call.id, conversationId: call.conversationId, status: "missed", endedAt,
