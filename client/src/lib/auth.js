@@ -29,6 +29,8 @@ export async function getSession() {
       method: "GET",
       credentials: "include",
       cache: "no-store",
+      // A stalled auth endpoint must not leave the app in an infinite loading state.
+      signal: AbortSignal.timeout(8000),
     });
     if (!response.ok) throw new Error("Could not check your session.");
     return response.json();
