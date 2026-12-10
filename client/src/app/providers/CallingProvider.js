@@ -52,7 +52,7 @@ function StreamCallMedia({ call, callType, onJoined, onHangup, onError }) {
         if (callType === "audio") await call.camera.disable();
         else await call.camera.enable();
         await call.microphone.enable();
-        await call.join();
+        if (call.state.callingState !== CallingState.JOINED) await call.join();
         if (!cancelled && !joinedRef.current) {
           joinedRef.current = true;
           onJoined();
@@ -196,19 +196,28 @@ export function CallingProvider({ children }) {
     if (!incomingCall || !streamClient) return;
     const incoming = incomingCall;
     setIncomingCall(null);
+    const streamCallType = incoming.streamCallType || (incoming.callType === "audio" ? "audio_call" : "default");
+    const call = streamClient.call(streamCallType, incoming.streamCallId);
+    const mediaReady = Promise.all([
+      incoming.callType === "audio" ? call.camera.disable() : call.camera.enable(),
+      call.microphone.enable(),
+    ]);
+    const joining = mediaReady.then(() => call.join());
     try {
       await apiRequest(API_BASE + "/calls/" + incoming.sessionId + "/accept", { method: "POST", body: "{}" });
+      await joining;
       setActiveCall({
         sessionId: incoming.sessionId,
         conversationId: incoming.conversationId,
         callType: incoming.callType,
         streamCallId: incoming.streamCallId,
-        streamCallType: incoming.streamCallType || (incoming.callType === "audio" ? "audio_call" : "default"),
+        streamCallType,
         direction: "incoming",
         status: "connecting",
         otherUser: incoming.caller,
       });
     } catch (error) {
+      await call.leave({ reject: true, reason: "decline" }).catch(() => {});
       setNotice(error.message || "Could not accept the call.");
     }
   }, [incomingCall, streamClient]);
