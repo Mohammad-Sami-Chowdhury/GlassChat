@@ -12,6 +12,7 @@ const messageInclude = { sender: { select: { id: true, name: true, image: true, 
 const messageWindows = new Map();
 const userSockets = new Map();
 const typingTimers = new Map();
+const callDisconnectTimers = new Map();
 
 function stopTyping(io, socketId, conversationId, userId) {
   const key = socketId + ":" + conversationId;
@@ -86,6 +87,9 @@ export function attachSocketServer(server) {
     const wasOffline = socketSet.size === 0;
     socketSet.add(socket.id);
     userSockets.set(userId, socketSet);
+    const pendingCallCleanup = callDisconnectTimers.get(userId);
+    if (pendingCallCleanup) clearTimeout(pendingCallCleanup);
+    callDisconnectTimers.delete(userId);
     if (wasOffline) void broadcastPresence(io, userId, true);
 
     socket.on("typing:start", async (payload = {}, ack = () => {}) => {
@@ -312,6 +316,40 @@ export function attachSocketServer(server) {
       if (activeSockets?.size === 0) {
         userSockets.delete(userId);
         void broadcastPresence(io, userId, false);
+        const cleanupTimer = setTimeout(async () => {
+          callDisconnectTimers.delete(userId);
+          try {
+            const locks = await prisma.callParticipantLock.findMany({
+              where: { userId },
+              include: { callSession: true },
+            });
+            for (const lock of locks) {
+              const call = lock.callSession;
+              if (!call || ["ended", "rejected", "cancelled", "missed"].includes(call.status)) {
+                await prisma.callParticipantLock.deleteMany({ where: { userId, callSessionId: lock.callSessionId } });
+                continue;
+              }
+              const status = call.status === "ringing"
+                ? (call.createdById === userId ? "cancelled" : "missed")
+                : "ended";
+              const endedAt = new Date();
+              await prisma.$transaction(async tx => {
+                await tx.callSession.updateMany({
+                  where: { id: call.id, status: { in: ["ringing", "connecting", "active"] } },
+                  data: { status, endedAt, activeConversationKey: null },
+                });
+                await tx.callParticipantLock.deleteMany({ where: { callSessionId: call.id } });
+              });
+              const payload = { sessionId: call.id, conversationId: call.conversationId, status, endedBy: userId, endedAt };
+              io.to("user:" + call.createdById).emit("call:ended", payload);
+              if (call.calleeId) io.to("user:" + call.calleeId).emit("call:ended", payload);
+            }
+          } catch (error) {
+            logger.warn({ err: error, userId }, "Disconnected call cleanup failed");
+          }
+        }, 20000);
+        cleanupTimer.unref?.();
+        callDisconnectTimers.set(userId, cleanupTimer);
       }
       logger.info({ userId, reason }, "Socket disconnected");
     });
