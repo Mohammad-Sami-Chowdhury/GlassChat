@@ -316,6 +316,7 @@ export function attachSocketServer(server) {
       if (activeSockets?.size === 0) {
         userSockets.delete(userId);
         void broadcastPresence(io, userId, false);
+        // Give mobile browsers time to resume after a background socket suspension.
         const cleanupTimer = setTimeout(async () => {
           callDisconnectTimers.delete(userId);
           try {
@@ -347,7 +348,7 @@ export function attachSocketServer(server) {
           } catch (error) {
             logger.warn({ err: error, userId }, "Disconnected call cleanup failed");
           }
-        }, 20000);
+        }, 90000);
         cleanupTimer.unref?.();
         callDisconnectTimers.set(userId, cleanupTimer);
       }
